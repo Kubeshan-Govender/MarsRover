@@ -1,0 +1,9 @@
+Perseverance Mars Rover model
+
+Source file: source/perseverance_mars_rover.glb
+Model author: Cybertron B-127 (robo-reboot), Sketchfab
+License: Creative Commons Attribution 4.0 (CC BY 4.0)
+Source: https://sketchfab.com/3d-models/perseverance-mars-rover-53034dff0df04f698f2a5d532366adc4
+
+The GLB contains embedded textures. The textures folder is retained alongside it as supplied.
+

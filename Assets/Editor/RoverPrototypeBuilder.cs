@@ -9,6 +9,7 @@ public static class RoverPrototypeBuilder
     private const string PrefabPath = "Assets/Prefabs/MarsRover.prefab";
     private const string ScenePath = "Assets/Scenes/MarsRover_Test.unity";
     private const string MissionPath = "Assets/Missions/FirstFootprints.asset";
+    private const string RoverModelPath = "Assets/Models/PerseveranceRover/source/perseverance_mars_rover.glb";
 
     [MenuItem("Mars Rover/Build Mars Expedition Blockout")]
     public static void Build()
@@ -141,6 +142,22 @@ public static class RoverPrototypeBuilder
         serialized.FindProperty("wheels").arraySize = 6; serialized.FindProperty("wheelMeshes").arraySize = 6;
         for (int i = 0; i < 6; i++) { serialized.FindProperty("wheels").GetArrayElementAtIndex(i).objectReferenceValue = wheels[i]; serialized.FindProperty("wheelMeshes").GetArrayElementAtIndex(i).objectReferenceValue = meshes[i]; }
         serialized.ApplyModifiedPropertiesWithoutUndo();
+
+        // Keep the existing physics rig and camera mount, but use the supplied Perseverance
+        // model for the rover's visible body when the glTF importer has finished importing it.
+        GameObject roverModel = AssetDatabase.LoadAssetAtPath<GameObject>(RoverModelPath);
+        if (roverModel != null)
+        {
+            foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true))
+                renderer.enabled = false;
+
+            GameObject visual = (GameObject)PrefabUtility.InstantiatePrefab(roverModel);
+            visual.name = "Perseverance Rover Visual";
+            visual.transform.SetParent(root.transform, false);
+            visual.transform.localPosition = new Vector3(0f, 0.62f, 0f);
+            visual.transform.localRotation = Quaternion.identity;
+            visual.transform.localScale = Vector3.one * 1.3f;
+        }
         root.AddComponent<RoverInteractor>();
         return root;
     }
