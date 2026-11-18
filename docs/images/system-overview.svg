@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 500" role="img" aria-labelledby="title desc">
+  <title id="title">Mars Rover prototype system overview</title>
+  <desc id="desc">Architecture diagram connecting keyboard input, rover physics, terrain surfaces, interactions, mission tracking, and the user interface.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#201820"/><stop offset="1" stop-color="#58352e"/></linearGradient>
+    <filter id="s" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#100b10" flood-opacity=".45"/></filter>
+    <marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#f1c98f"/></marker>
+    <style>
+      text{font-family:Inter,Segoe UI,Arial,sans-serif;fill:#fff4e8}.h{font-size:22px;font-weight:800;letter-spacing:1px}.k{font-size:16px;font-weight:700}.b{font-size:13px;fill:#ead1bf}.node{fill:#3e3035;stroke:#b7856f;stroke-width:1.5}.vehicle{fill:#394951;stroke:#9cc5c2;stroke-width:1.5}.mission{fill:#60412f;stroke:#edbd73;stroke-width:1.5}.ui{fill:#423c57;stroke:#b4a5df;stroke-width:1.5}.line{fill:none;stroke:#f1c98f;stroke-width:2.5;marker-end:url(#a)}.feedback{fill:none;stroke:#96d6c8;stroke-width:2;stroke-dasharray:7 6;marker-end:url(#a)}
+    </style>
+  </defs>
+  <rect width="1040" height="500" rx="24" fill="url(#bg)"/>
+  <text x="42" y="52" class="h">A SMALL, REUSABLE EXPEDITION LOOP</text>
+  <text x="42" y="78" class="b">Vehicle physics, world interactions, mission state, and HUD stay in separate components.</text>
+
+  <g filter="url(#s)">
+    <rect x="50" y="142" width="180" height="94" rx="14" class="node"/>
+    <text x="72" y="176" class="k">Keyboard</text><text x="72" y="202" class="b">WASD · Space · R · C</text>
+    <rect x="300" y="116" width="205" height="122" rx="14" class="vehicle"/>
+    <text x="320" y="152" class="k">RoverController</text><text x="320" y="179" class="b">Drive · brakes · steering</text><text x="320" y="202" class="b">recovery · surface grip</text>
+    <rect x="580" y="98" width="190" height="90" rx="14" class="vehicle"/>
+    <text x="600" y="133" class="k">6 WheelColliders</text><text x="600" y="160" class="b">Traction · suspension</text>
+    <rect x="580" y="214" width="190" height="82" rx="14" class="vehicle"/>
+    <text x="600" y="247" class="k">RoverSurface</text><text x="600" y="274" class="b">Rock · soil · sand grip</text>
+
+    <rect x="50" y="324" width="180" height="94" rx="14" class="node"/>
+    <text x="72" y="359" class="k">Press E</text><text x="72" y="386" class="b">Nearest visible target</text>
+    <rect x="300" y="310" width="205" height="122" rx="14" class="node"/>
+    <text x="320" y="346" class="k">RoverInteractor</text><text x="320" y="373" class="b">Range · line of sight</text><text x="320" y="396" class="b">prompt · feedback</text>
+    <rect x="580" y="316" width="190" height="110" rx="14" class="mission"/>
+    <text x="600" y="350" class="k">IInteractable</text><text x="600" y="377" class="b">Scan site · sample</text><text x="600" y="400" class="b">base transmitter</text>
+    <rect x="830" y="160" width="170" height="120" rx="14" class="mission"/>
+    <text x="850" y="196" class="k">MissionProgress</text><text x="850" y="223" class="b">3 scans · 2 samples</text><text x="850" y="246" class="b">return · transmit</text>
+    <rect x="830" y="332" width="170" height="92" rx="14" class="ui"/>
+    <text x="850" y="367" class="k">Briefing & HUD</text><text x="850" y="394" class="b">Pause · results</text>
+  </g>
+
+  <path d="M230 189H288" class="line"/><path d="M505 157H568" class="line"/>
+  <path d="M675 188V204" class="line"/>
+  <path d="M230 371H288" class="line"/><path d="M505 371H568" class="line"/>
+  <path d="M770 371C804 371 798 263 818 236" class="line"/>
+  <path d="M915 280V320" class="feedback"/>
+  <text x="49" y="466" class="b">RTG-powered prototype · Mission state is authoritative; UI reads it and interactables report events.</text>
+</svg>
