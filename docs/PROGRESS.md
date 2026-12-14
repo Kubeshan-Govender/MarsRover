@@ -1,8 +1,8 @@
 # Development progress
 
-**Last updated:** 2026-11-18  
-**Current milestone:** 8 — UI and menus (implemented; gameplay verification pending)  
-**Next milestone:** 9 — Audio, effects, and visual pass
+**Last updated:** 2026-12-14  
+**Current milestone:** 9 — Audio, effects, and visual pass (in progress)  
+**Next milestone:** 10 — Testing, balancing, and build
 
 This tracker follows the milestones in `Mars_Rover_Unity_Coding_AI_Build_Spec.md`. “Implemented” means project files and scene assets contain the feature; it does **not** imply that its acceptance criteria have been fully play-tested.
 
@@ -19,7 +19,7 @@ This tracker follows the milestones in `Mars_Rover_Unity_Coding_AI_Build_Spec.md
 | 6 | Scanning and sample collection | **Implemented** | Three unique scan sites, scan progress, duplicate prevention, two sample pickups, capacity limit, HUD counts | Play-test all sites, interruption/cancel behavior, and full inventory |
 | 7 | Mission and battery systems | **Implemented with an intentional scope change** | `First Footprints` mission asset, objective tracking, return transmitter validation, completion state and retry | Complete and restart a full mission in Play mode. Battery drain is intentionally omitted: the rover uses an RTG. |
 | 8 | UI and menus | **Implemented** | Briefing/start screen, mission HUD, contextual prompts, pause menu, results screen, retry and return to briefing | Check menu flow and readability at common desktop resolutions |
-| 9 | Audio, effects, and visual pass | **Not started** | Dust system hook exists from rover work; no milestone-level audio/visual pass is recorded | Add and tune audio, scan/pickup feedback, lighting/material detail, and environment polish |
+| 9 | Audio, effects, and visual pass | **In progress** | Perseverance-style rover, generated Mars landscape, synthesised audio for every sound, camera boot-up effect, five emotes with music, comms-range warning and orbiter recovery cutscene | Play-test the cutscene, all emotes and audio balance; tune the mix and remaining effects |
 | 10 | Testing, balancing, and build | **Not started** | No release build or acceptance run is recorded | Run full-mission checks, tune, verify clean launch, and create a distributable build |
 
 ## Current mission acceptance checklist
@@ -38,6 +38,33 @@ The checked items below confirm that the feature exists in the scene/code; they 
 - [ ] Run a clean-clone/editor-open check and create a build.
 
 ## Update log
+
+### 2026-12-14
+
+- **Audio:** added `SoundSynth`/`SoundSynthMusic`, which synthesise every sound in code (ambience, motors, wheel crunch, arm servos, beam, static, interface and mission stingers), rendered on a worker thread at start-up. `RoverAudio` drives the loops from the rover state and mutes them while paused. Recorded samples in `Assets/Resources/Audio/` override the synthesised ones they map to. WAV previews of every sound are in `docs/audio-preview/`.
+- **Camera boot-up:** `CameraBootEffect` shows scan-line static and an "acquiring signal" readout as the mission starts, then clears to the live feed with a chime.
+- **Emotes:** `RoverEmotes` adds Dance, Spin, Bow, Shimmy and Moonwalk on keys `1`–`5`, each with its own synthesised four-bar track. Only visual meshes move; W/A/S/D cancels.
+- **Soft map edge:** `CommsRangeMonitor` weakens the uplink near the edge of the survey area (beeps, static, warning). Past it, a cutscene shows the relay orbiter towing the rover back to its last good position. The invisible walls remain as a failsafe.
+- **Meshes:** `ProceduralMeshKit` combines simple shapes into one mesh per part and generates the faceted rocks.
+- **Screenshots:** added Play-mode captures to the README (briefing, camera boot, mast HUD, chase and survey views, Dance emote).
+- **Verification:** the briefing, mission start, boot effect, camera switching and the Dance emote were seen working in Play mode while taking the screenshots. The comms cutscene, the other emotes and the full mission are not yet play-tested.
+
+### 2026-12-08
+
+- Replaced the WheelCollider rover with an articulated rocker-bogie rig: hinged rockers and bogies, a differential bar, steering knuckles, and speed-controlled wheel motors.
+- Added drive ramping, wheel-slip limits, a stall cut-out, and tilt protection.
+- Reduced the rover's top speed from 8 km/h to 5 km/h.
+- Increased traction: higher tyre grip on every surface and more wheel motor torque.
+- Added a robotic instrument arm (`RoverInstrumentArm`): a kinematic five-joint arm with a tool turret, solved with two-link inverse kinematics. Scans now deploy the arm's spectrometer, and samples are scooped up by the arm and stowed. Driving is paused while the arm is out. Samples must be within the arm's reach (about 1.7 m ahead of the front of the rover).
+- Visual overhaul (Milestone 9 work started):
+  - **Rover:** the rover is now Perseverance-style (`RoverLook`), with a white body, MMRTG, high-gain antenna, remote-sensing mast and camera head, gold-foil instruments, and detailed wheels.
+  - **World:** the box blockout is replaced by a generated Mars landscape (`MarsWorldBuilder`): sculpted terrain with craters and a crater-rim ramp, procedural ground textures, scattered rocks, a Mars sky, fog, lighting and post-processing. Wheel grip now follows the terrain's painted surface.
+  - **Clean-up:** the test ground, box ramps, bumps, sphere hills and visible boundary walls are removed. Rebuilding the scene moves the old blockout materials to the Recycle Bin.
+  - **Verification:** the builder was run in a scratch copy of the project and the result checked from rendered screenshots. It has not yet been checked by driving in Play mode.
+- Camera: added a Free Roam view that flies without collision, and mouse pan/tilt/zoom for the mast camera, which also turns the camera head on the mast. Fixed the chase and survey cameras jumping in close because they were colliding with the rover's own wheels and suspension.
+- Fixed the middle wheels lifting under drive: lowered the bogie pivot, added pivot damping, and eased the trailing wheel's torque whenever a bogie's leading wheel leaves the ground.
+- Rebuilt the crater rim ramp so it sits flush with the ground and meets the plateau.
+- Added a screenshot of the new rover model to the README. Driving the full route on the new rig still needs a play-test.
 
 ### 2026-11-18
 
