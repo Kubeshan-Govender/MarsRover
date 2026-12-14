@@ -59,6 +59,7 @@ public sealed class MissionProgressTracker : MonoBehaviour
         missionStarted = true;
         isPaused = false;
         Time.timeScale = 1f;
+        CameraBootEffect.Play(); // camera static, then "signal locked" and the start chime
     }
 
     public bool RegisterScan(string uniqueId)
@@ -66,14 +67,19 @@ public sealed class MissionProgressTracker : MonoBehaviour
         if (!missionStarted || State == MissionState.Completed || string.IsNullOrWhiteSpace(uniqueId)) return false;
         bool added = completedScanIds.Add(uniqueId);
         UpdateState();
+        if (added) RoverAudio.Play(Sfx.ScanComplete);
         return added;
     }
 
+    public bool CanCollectSample => missionStarted && State != MissionState.Completed
+        && samplesCollected < sampleCapacity && samplesCollected < RequiredSamples;
+
     public bool TryCollectSample()
     {
-        if (!missionStarted || State == MissionState.Completed || samplesCollected >= sampleCapacity || samplesCollected >= RequiredSamples) return false;
+        if (!CanCollectSample) return false;
         samplesCollected++;
         UpdateState();
+        RoverAudio.Play(Sfx.SampleStored);
         return true;
     }
 
@@ -107,6 +113,7 @@ public sealed class MissionProgressTracker : MonoBehaviour
         Time.timeScale = 1f;
         RoverController controller = GetComponent<RoverController>();
         if (controller != null) controller.StopForMissionCompletion();
+        RoverAudio.Play(Sfx.MissionComplete);
         result = "Transmission complete. First Footprints mission successful!";
         return true;
     }
@@ -118,6 +125,7 @@ public sealed class MissionProgressTracker : MonoBehaviour
         State = MissionState.Active;
         isPaused = false;
         Time.timeScale = 1f;
+        CameraBootEffect.Play();
     }
 
     public void ReturnToMainMenu()
@@ -135,11 +143,17 @@ public sealed class MissionProgressTracker : MonoBehaviour
         samplesCollected = 0;
         ReturnedToBase = false;
         foreach (ScanSiteInteractable scan in FindObjectsByType<ScanSiteInteractable>(FindObjectsInactive.Include)) scan.ResetForMission();
+        RoverInstrumentArm arm = GetComponent<RoverInstrumentArm>();
+        if (arm != null) arm.ResetToStowed(); // drop anything carried before the samples go home
         foreach (SamplePickupInteractable sample in FindObjectsByType<SamplePickupInteractable>(FindObjectsInactive.Include)) sample.ResetForMission();
-        transform.SetPositionAndRotation(startPosition, startRotation);
-        Rigidbody body = GetComponent<Rigidbody>();
-        if (body != null) { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; }
         RoverController controller = GetComponent<RoverController>();
+        if (controller != null) controller.ResetMechanicalAssembly(startPosition, startRotation);
+        else
+        {
+            transform.SetPositionAndRotation(startPosition, startRotation);
+            Rigidbody body = GetComponent<Rigidbody>();
+            if (body != null) { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; }
+        }
         if (controller != null) controller.enabled = true;
         Physics.SyncTransforms();
     }

@@ -16,6 +16,14 @@ public sealed class RoverInteractor : MonoBehaviour
 
     private Vector3 InteractionOrigin => transform.position + transform.forward * forwardOffset + Vector3.up * verticalOffset;
 
+    private void Awake()
+    {
+        // Scans and sample pickups are carried out with the instrument arm; fit one if the
+        // rover prefab doesn't already have it.
+        if (GetComponent<RoverController>() != null && GetComponent<RoverInstrumentArm>() == null)
+            gameObject.AddComponent<RoverInstrumentArm>();
+    }
+
     private void Update()
     {
         MissionProgressTracker mission = GetComponent<MissionProgressTracker>();
@@ -33,9 +41,15 @@ public sealed class RoverInteractor : MonoBehaviour
         if (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame && currentTarget != null)
         {
             if (!currentTarget.IsAvailable)
+            {
+                RoverAudio.Play(Sfx.Error, 0.6f);
                 ShowFeedback(currentTarget.UnavailableReason);
+            }
             else
+            {
+                RoverAudio.Play(Sfx.Click, 0.7f);
                 currentTarget.Interact(this);
+            }
         }
     }
 
