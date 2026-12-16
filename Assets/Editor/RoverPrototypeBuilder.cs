@@ -17,7 +17,7 @@ public static class RoverPrototypeBuilder
     private const string RoverMaterialFolder = "Assets/Generated/Rover/Materials";
     private const string RoverMeshesPath = "Assets/Generated/Rover/RoverMeshes.asset";
 
-    [MenuItem("Mars Rover/Build Mars Expedition Blockout")]
+    [MenuItem("Resilliance/Build Mars Expedition Blockout")]
     public static void Build()
     {
         BuildRockerBogiePrefab();
@@ -55,7 +55,7 @@ public static class RoverPrototypeBuilder
         CreateSample(world, samplePrefab, "Rock Sample B", MarsWorldBuilder.SampleB);
 
         GameObject instance = (GameObject)PrefabUtility.InstantiatePrefab(roverPrefab);
-        instance.name = "Mars Rover";
+        instance.name = "Resilliance";
         // Wheel bottoms sit ~0.28 m below the rover origin; spawn just above the landing zone.
         instance.transform.position = world.Ground(MarsWorldBuilder.LandingZone) + Vector3.up * 0.45f;
         Transform mastMount = instance.transform.Find(RoverLook.MountName);
@@ -78,7 +78,9 @@ public static class RoverPrototypeBuilder
         "Assets/Materials/Landing_Pad.mat", "Assets/Materials/Mars_Boulder.mat", "Assets/Materials/Mars_Ground.mat",
         "Assets/Materials/Obstacle_Material.mat", "Assets/Materials/Rock_Test_Surface.mat",
         "Assets/Materials/Sand_Test_Surface.mat", "Assets/Materials/Rover_Chassis.mat",
-        "Assets/Materials/Rover_Hardware.mat", "Assets/Materials/Rover_Instrument.mat"
+        "Assets/Materials/Rover_Hardware.mat", "Assets/Materials/Rover_Instrument.mat",
+        // Survey flags were replaced by the helicopter's thermal scan.
+        "Assets/Generated/Mars/Materials/Survey_Flag.mat"
     };
 
     private static void RemoveObsoleteAssets()
@@ -88,7 +90,7 @@ public static class RoverPrototypeBuilder
                 Debug.Log($"Removed unused asset {path} (moved to the Recycle Bin).");
     }
 
-    [MenuItem("Mars Rover/Build Rocker-Bogie Prefab")]
+    [MenuItem("Resilliance/Build Rocker-Bogie Prefab")]
     public static void BuildRockerBogiePrefab()
     {
         GameObject prefabContents = PrefabUtility.LoadPrefabContents(PrefabPath);
@@ -118,7 +120,7 @@ public static class RoverPrototypeBuilder
         }
     }
 
-    [MenuItem("Mars Rover/Create Starter Cube Model Prefab")]
+    [MenuItem("Resilliance/Create Starter Cube Model Prefab")]
     public static void CreateStarterCubeModelPrefab()
     {
         MarsWorldBuilder.EnsureFolder("Assets/Prefabs");
@@ -165,9 +167,6 @@ public static class RoverPrototypeBuilder
         MeshCollider rockCollider = outcrop.AddComponent<MeshCollider>();
         rockCollider.sharedMesh = world.OutcropMesh;
         rockCollider.convex = true;
-        GameObject flag = AddVisual(template.transform, "Survey Flag", world.FlagMesh,
-            new[] { world.RoverPalette[RoverLook.Metal], world.FlagMaterial });
-        flag.transform.localPosition = new Vector3(1.3f, 0f, -0.6f);
         SphereCollider trigger = template.AddComponent<SphereCollider>();
         trigger.radius = 1.8f; trigger.isTrigger = true;
         template.AddComponent<ScanSiteInteractable>();
@@ -206,10 +205,7 @@ public static class RoverPrototypeBuilder
         GameObject sample = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
         sample.name = name;
         sample.transform.position = world.Ground(xz) + Vector3.up * 0.06f;
-        // A survey flag beside each sample so it can be spotted from a distance.
-        var marker = new GameObject(name + " Marker");
-        marker.transform.position = world.Ground(xz + new Vector2(0.55f, 0.35f)) - Vector3.up * 0.05f;
-        AddVisual(marker.transform, "Survey Flag", world.FlagMesh, new[] { world.RoverPalette[RoverLook.Metal], world.FlagMaterial });
+        // No flag: the scout helicopter's thermal scan (MarsHelicopter) finds and marks samples.
     }
 
     private static GameObject AddVisual(Transform parent, string name, Mesh mesh, Material[] materials)
