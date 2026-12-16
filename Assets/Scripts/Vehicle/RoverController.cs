@@ -172,6 +172,7 @@ public sealed class RoverController : MonoBehaviour
         if (GetComponent<CameraBootEffect>() == null) gameObject.AddComponent<CameraBootEffect>();
         if (GetComponent<CommsRangeMonitor>() == null) gameObject.AddComponent<CommsRangeMonitor>();
         if (GetComponent<RoverEmotes>() == null) gameObject.AddComponent<RoverEmotes>();
+        if (GetComponent<MarsHelicopter>() == null) gameObject.AddComponent<MarsHelicopter>();
         safePosition = chassisBody.position;
         safeRotation = UprightRotation(chassisBody.rotation);
     }
@@ -1014,7 +1015,7 @@ public sealed class RoverController : MonoBehaviour
         GUI.Label(new Rect(16f, 16f, 470f, 26f), wasdInputReceived
             ? "W/S Drive  ·  A/D Differential Steer  ·  Space Brake  ·  E Interact"
             : "Click the Game view, then W/S Drive · A/D Steer · Space Brake · E Interact");
-        GUI.Label(new Rect(16f, 42f, 520f, 24f), "R: Recover   C: View   Esc: Pause");
+        GUI.Label(new Rect(16f, 42f, 520f, 24f), "H: Helicopter Scan   R: Recover   C: View   Esc: Pause");
         if (Time.time < recoveryMessageUntil) GUI.Label(new Rect(16f, 66f, 260f, 24f), "Rover recovered to a safe position");
         if (stallFault) GUI.Label(new Rect(16f, 90f, 420f, 24f), "Obstacle too high - drive stopped. Release, reverse or steer around.");
     }

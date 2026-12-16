@@ -54,9 +54,9 @@ public static class MarsWorldBuilder
     public sealed class World
     {
         public Terrain Terrain;
-        public Material RockMaterial, BasaltMaterial, FlagMaterial, BeaconLightMaterial;
+        public Material RockMaterial, BasaltMaterial, BeaconLightMaterial;
         public List<Mesh> BoulderMeshes = new List<Mesh>();
-        public Mesh SampleRockMesh, OutcropMesh, FlagMesh, BeaconMesh;
+        public Mesh SampleRockMesh, OutcropMesh, BeaconMesh;
         public Material[] RoverPalette;
 
         public float GroundY(Vector2 xz) => Terrain.SampleHeight(new Vector3(xz.x, 0f, xz.y)) + Terrain.transform.position.y;
@@ -75,7 +75,6 @@ public static class MarsWorldBuilder
         TerrainLayer[] layers = CreateTerrainLayers(out Texture2D rockAlbedo, out Texture2D rockNormal);
         world.RockMaterial = LitMaterial("Mars_Rock", new Color(0.86f, 0.72f, 0.64f), 0f, 0.18f, rockAlbedo, rockNormal, 0.5f);
         world.BasaltMaterial = LitMaterial("Mars_Basalt", new Color(0.52f, 0.46f, 0.45f), 0f, 0.22f, rockAlbedo, rockNormal, 0.5f);
-        world.FlagMaterial = LitMaterial("Survey_Flag", new Color(1f, 0.45f, 0.12f), 0f, 0.3f);
         world.BeaconLightMaterial = LitMaterial("Beacon_Light", new Color(1f, 0.55f, 0.2f), 0f, 0.6f);
         world.BeaconLightMaterial.EnableKeyword("_EMISSION");
         world.BeaconLightMaterial.SetColor("_EmissionColor", new Color(1f, 0.45f, 0.12f) * 3f);
@@ -448,13 +447,6 @@ public static class MarsWorldBuilder
         outcrop.Rock(0, Matrix4x4.TRS(new Vector3(-0.1f, 0.92f, 0.05f), Quaternion.Euler(0f, -20f, -3f), new Vector3(0.9f, 0.35f, 0.8f)), 903, 0.3f);
         world.OutcropMesh = outcrop.ToMesh("Science Outcrop");
         meshes.Add(world.OutcropMesh);
-
-        // Survey flag: thin pole with an orange pennant (slot 0 pole, slot 1 flag).
-        var flag = new ProceduralMeshKit(2);
-        flag.Tube(0, Matrix4x4.identity, Vector3.zero, Vector3.up * 1.1f, 0.012f, 8);
-        flag.Box(1, Matrix4x4.TRS(new Vector3(0.12f, 1.0f, 0f), Quaternion.identity, new Vector3(0.24f, 0.15f, 0.006f)));
-        world.FlagMesh = flag.ToMesh("Survey Flag");
-        meshes.Add(world.FlagMesh);
 
         // Base transmitter: tripod, mast, dish, and a beacon lamp (slots: metal, body, dark, light).
         var beacon = new ProceduralMeshKit(4);

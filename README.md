@@ -1,4 +1,4 @@
-# Mars Rover: First Footprints
+# Resilliance the Rover
 
 An early Unity prototype about driving a six-wheel Mars rover across a compact expedition route, collecting field science, and returning the data to base.
 
@@ -6,7 +6,24 @@ An early Unity prototype about driving a six-wheel Mars rover across a compact e
 
 > **This is a route schematic, not a gameplay screenshot.** It is drawn from the current scene-builder coordinates so contributors can see where the mission sites sit in relation to the landing zone and crater ramp.
 
-## Latest progress (2026-12-14): sound, personality and a soft map edge
+## Latest progress (2026-12-16): the scout helicopter
+
+The game is now called **Resilliance the Rover**.
+
+| | |
+| --- | --- |
+| ![The helicopter's thermal scan](docs/images/play-helicopter-thermal-scan.jpg) | ![A found sample marked on screen](docs/images/play-helicopter-sample-marker.jpg) |
+| *Thermal scan from 30 m: the sweep ring has found a sample.* | *Back on the deck: the sample stays marked with its distance.* |
+
+**No more flags.** Samples and science sites are no longer marked in the world. To find them, use the solar-powered scout helicopter ([`MarsHelicopter.cs`](Assets/Scripts/Vehicle/MarsHelicopter.cs)) that rides on the rover's rear deck:
+- Stop the rover and press `H`. The helicopter spins up, climbs 30 m and switches the camera to its downward thermal view.
+- A sweep ring spreads out to 26 m. Anything warm it passes over lights up on the heat map: samples, science sites, and the rover's own radioisotope generator.
+- Then it flies back and lands. Found targets stay marked on screen in every camera view, with their distance, until you collect or scan them.
+- **Battery:** the helicopter charges from its solar panel while docked (+1.25%/s) and drains while flying. It needs 35% to take off. A scan uses roughly half a full charge. It always keeps enough charge to get home: when the battery gets that low, it ends the scan and returns.
+- Pressing `H` again in flight recalls it early.
+- The rotor sound is synthesised like every other sound (`Loop.Rotor` in [`SoundSynth.cs`](Assets/Scripts/Audio/SoundSynth.cs)).
+
+## Previous update (2026-12-14): sound, personality and a soft map edge
 
 These screenshots come from **Play mode in the Unity editor** (Game view captures, so they are small).
 

@@ -7,6 +7,9 @@ public enum MissionState { NotStarted, Active, ReadyToReturn, Completed }
 /// <summary>Authoritative mission progress, briefing, pause menu, and results UI.</summary>
 public sealed class MissionProgressTracker : MonoBehaviour
 {
+    /// <summary>The game's name, shown on the briefing screen.</summary>
+    public const string GameTitle = "Resilliance the Rover";
+
     [SerializeField] private MissionDefinition mission;
     [SerializeField, Min(1)] private int fallbackRequiredScans = 3;
     [SerializeField, Min(1)] private int sampleCapacity = 2;
@@ -146,6 +149,8 @@ public sealed class MissionProgressTracker : MonoBehaviour
         RoverInstrumentArm arm = GetComponent<RoverInstrumentArm>();
         if (arm != null) arm.ResetToStowed(); // drop anything carried before the samples go home
         foreach (SamplePickupInteractable sample in FindObjectsByType<SamplePickupInteractable>(FindObjectsInactive.Include)) sample.ResetForMission();
+        MarsHelicopter helicopter = GetComponent<MarsHelicopter>();
+        if (helicopter != null) helicopter.ResetForMission(); // back on the deck, full battery, nothing found yet
         RoverController controller = GetComponent<RoverController>();
         if (controller != null) controller.ResetMechanicalAssembly(startPosition, startRotation);
         else
@@ -183,6 +188,20 @@ public sealed class MissionProgressTracker : MonoBehaviour
         if (isPaused) DrawPauseMenu();
     }
 
+    /// <summary>What to do next. Targets are found by the helicopter's thermal scan, so point at marked ones first.</summary>
+    private string CurrentObjective()
+    {
+        if (ScienceObjectivesComplete) return "Return to the landing zone to transmit";
+        bool needScans = ScansCompleted < RequiredScans;
+        bool needSamples = SamplesCollected < RequiredSamples;
+        MarsHelicopter helicopter = GetComponent<MarsHelicopter>();
+        if (helicopter == null)
+            return needScans ? "Explore and scan the science sites" : "Collect the remaining rock samples";
+        if (needSamples && helicopter.HasMarkedTargets(samples: true)) return "Collect the marked rock samples";
+        if (needScans && helicopter.HasMarkedTargets(samples: false)) return "Scan the marked science sites";
+        return helicopter.TargetsFound == 0 ? "Press H: helicopter thermal scan" : "Drive on, then scan again (H)";
+    }
+
     private void DrawHud()
     {
         const float width = 340f;
@@ -190,8 +209,7 @@ public sealed class MissionProgressTracker : MonoBehaviour
         RoverController rover = GetComponent<RoverController>();
         string speed = rover == null ? "0.0" : rover.SpeedKph.ToString("0.0");
         string surface = rover == null ? "—" : rover.CurrentSurfaceName;
-        string objective = ScansCompleted < RequiredScans ? "Explore and scan the marked sites" :
-            SamplesCollected < RequiredSamples ? "Collect the remaining rock samples" : "Return to the landing zone to transmit";
+        string objective = CurrentObjective();
 
         GUI.Box(new Rect(x, 16f, width, 170f), "EXPEDITION STATUS");
         GUI.Label(new Rect(x + 14f, 45f, width - 28f, 23f), MissionTitle);
@@ -206,11 +224,11 @@ public sealed class MissionProgressTracker : MonoBehaviour
     {
         DrawDimScreen();
         float width = Mathf.Min(620f, Screen.width - 32f);
-        float height = Mathf.Min(440f, Screen.height - 32f);
+        float height = Mathf.Min(500f, Screen.height - 32f);
         Rect panel = new Rect((Screen.width - width) * 0.5f, (Screen.height - height) * 0.5f, width, height);
         GUILayout.BeginArea(panel, GUI.skin.window);
         GUILayout.FlexibleSpace();
-        GUILayout.Label("MARS EXPEDITION", LargeCenteredLabel());
+        GUILayout.Label(GameTitle.ToUpperInvariant(), LargeCenteredLabel());
         GUILayout.Space(6f);
         GUILayout.Label(MissionTitle, LargeCenteredLabel());
         GUILayout.Space(16f);
@@ -218,10 +236,11 @@ public sealed class MissionProgressTracker : MonoBehaviour
         GUILayout.Space(14f);
         GUILayout.Label($"MISSION OBJECTIVES   ·   {RequiredScans} science scans   ·   {RequiredSamples} rock samples", CenteredLabel());
         GUILayout.Label("Return to the landing beacon and transmit your data to complete the mission.", CenteredLabel());
-        GUILayout.Label("Power system: Radioisotope generator · No battery management", CenteredLabel());
+        GUILayout.Label("No flags mark the targets: launch the solar-powered scout helicopter (H) to find them with its thermal camera.", CenteredLabel());
+        GUILayout.Label("The helicopter recharges from the sun while it rides on the rover. Watch its battery.", CenteredLabel());
         GUILayout.Space(14f);
         GUILayout.Label("W / S  Drive     A / D  Steer     Space  Brake     E  Interact", CenteredLabel());
-        GUILayout.Label("R  Recover     C  Camera view     Esc  Pause", CenteredLabel());
+        GUILayout.Label("H  Helicopter scan     R  Recover     C  Camera view     Esc  Pause", CenteredLabel());
         GUILayout.Space(18f);
         if (GUILayout.Button("Start Mission", GUILayout.Height(42f))) StartMission();
         GUILayout.FlexibleSpace();
@@ -248,7 +267,7 @@ public sealed class MissionProgressTracker : MonoBehaviour
         GUILayout.Space(10f);
         if (GUILayout.Button("Main Menu", GUILayout.Height(36f))) ReturnToMainMenu();
         GUILayout.FlexibleSpace();
-        GUILayout.Label("W / S Drive · A / D Steer · Space Brake · E Interact", CenteredLabel());
+        GUILayout.Label("W / S Drive · A / D Steer · Space Brake · E Interact · H Helicopter", CenteredLabel());
         GUILayout.EndArea();
     }
 

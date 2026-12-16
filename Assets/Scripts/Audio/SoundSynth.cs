@@ -10,7 +10,7 @@ public enum Sfx
 }
 
 /// <summary>Looping sounds whose volume and pitch follow the game.</summary>
-public enum Loop { Wind, Motor, Gravel, Static, BeamHum, Servo, MusicDance, MusicShimmy, MusicMoonwalk, MusicSpin }
+public enum Loop { Wind, Motor, Gravel, Static, BeamHum, Servo, Rotor, MusicDance, MusicShimmy, MusicMoonwalk, MusicSpin }
 
 /// <summary>
 /// Synthesises every sound in the game from code, so the project needs no audio files.
@@ -384,6 +384,25 @@ public static partial class SoundSynth
                     b[i] = svf.Low * 0.8f + (float)Math.Sin(2.0 * Math.PI * phase * 0.5) * 0.25f;
                 }
                 AddGrains(b, rng, 0f, 0.0025f, 0.35f, 0f);
+                break;
+            }
+            case Loop.Rotor:
+            {
+                // Helicopter rotors in thin air: a fast blade-passage buzz (two rotors, two
+                // blades each, slightly out of step) over filtered rotor-wash noise and a motor whine.
+                var svf = new Svf();
+                for (int i = 0; i < b.Length; i++)
+                {
+                    float t = T(i);
+                    float chopA = Mathf.Pow(0.5f + 0.5f * Sine(84f, t), 6f);
+                    float chopB = Mathf.Pow(0.5f + 0.5f * Sine(86.5f, t), 6f);
+                    svf.Run(Noise(rng), 900f, 0.8f);
+                    float wash = svf.Band * (0.35f + 0.9f * (chopA + chopB));
+                    float thump = (chopA + chopB) * 0.35f * Sine(168f, t);
+                    float whine = Sine(1260f, t) * 0.05f + Sine(2520f, t) * 0.02f;
+                    b[i] = wash + thump + whine;
+                }
+                LowPass(b, 3200f);
                 break;
             }
         }
