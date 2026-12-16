@@ -1,27 +1,45 @@
 # Resilliance the Rover
 
-An early Unity prototype about driving a six-wheel Mars rover across a compact expedition route, collecting field science, and returning the data to base.
+An early Unity prototype about driving a six-wheel Mars rover, finding science targets with a scout helicopter, and sending the data home to Earth.
 
 ![Schematic overview of the First Footprints route](docs/images/mission-route.svg)
 
 > **This is a route schematic, not a gameplay screenshot.** It is drawn from the current scene-builder coordinates so contributors can see where the mission sites sit in relation to the landing zone and crater ramp.
 
-## Latest progress (2026-12-16): the scout helicopter
+## Latest progress (2026-12-16): fly the scout helicopter, transmit from anywhere
 
 The game is now called **Resilliance the Rover**.
 
 | | |
 | --- | --- |
-| ![The helicopter's thermal scan](docs/images/play-helicopter-thermal-scan.jpg) | ![A found sample marked on screen](docs/images/play-helicopter-sample-marker.jpg) |
-| *Thermal scan from 30 m: the sweep ring has found a sample.* | *Back on the deck: the sample stays marked with its distance.* |
+| ![The helicopter popping out of the deck with a puff of smoke](docs/images/play-helicopter-deploy.jpg) | ![Thermal camera locking on to a sample](docs/images/play-helicopter-thermal-lock.jpg) |
+| *Launch: a puff of smoke and the folded helicopter pops out of the deck, then unfolds in mid-air.* | *Flying it yourself: the thermal camera has locked on to a sample.* |
+| ![The relay orbiter transmitting to Earth](docs/images/play-uplink-orbiter.jpg) | ![Mission complete on the mission control screen](docs/images/play-uplink-mission-control.jpg) |
+| *The relay orbiter, turned towards Earth, sends the data on from the same dish.* | *Mission control: the results on the big screen, and the team cheers.* |
 
-**No more flags.** Samples and science sites are no longer marked in the world. To find them, use the solar-powered scout helicopter ([`MarsHelicopter.cs`](Assets/Scripts/Vehicle/MarsHelicopter.cs)) that rides on the rover's rear deck:
-- Stop the rover and press `H`. The helicopter spins up, climbs 30 m and switches the camera to its downward thermal view.
-- A sweep ring spreads out to 26 m. Anything warm it passes over lights up on the heat map: samples, science sites, and the rover's own radioisotope generator.
-- Then it flies back and lands. Found targets stay marked on screen in every camera view, with their distance, until you collect or scan them.
-- **Battery:** the helicopter charges from its solar panel while docked (+1.25%/s) and drains while flying. It needs 35% to take off. A scan uses roughly half a full charge. It always keeps enough charge to get home: when the battery gets that low, it ends the scan and returns.
-- Pressing `H` again in flight recalls it early.
-- The rotor sound is synthesised like every other sound (`Loop.Rotor` in [`SoundSynth.cs`](Assets/Scripts/Audio/SoundSynth.cs)).
+**No more flags.** Samples and science sites are not marked in the world. You find them with the solar-powered scout helicopter ([`MarsHelicopter.cs`](Assets/Scripts/Vehicle/MarsHelicopter.cs)):
+- It travels folded up inside a launch bay in the rover's rear deck. Stop the rover and press `H`: the bay lid flips open and, with a puff of smoke, the folded helicopter pops up out of the top of the rover. In mid-air its legs swing down and its rotor blades fold out, it dips, the rotors catch it, and it climbs away.
+- **You fly it.** `W`/`A`/`S`/`D` move, `Space`/`Ctrl` climb and sink, right-drag or the arrow keys turn and tilt the camera, `V` switches between its nose camera and a chase view, and `F` turns the thermal camera on and off.
+- In thermal view, warm targets glow in the feed. Get within 22 m and keep one near the middle of the view for a second: the camera locks on and marks it. Marked targets stay highlighted on screen for the rover in every camera view, with their distance.
+- The rover stays parked while the helicopter is out. It can fly up to 60 m from the rover.
+- `H` again flies it home. It hovers over the bay, folds its legs and blades back up, and drops inside; the lid closes.
+- **Battery:** it charges from its solar panel while stowed (+1.25%/s), drains while the rotors turn (1%/s), and needs 30% to take off. When the charge left only covers the trip home, it flies back on its own.
+
+**Transmit from anywhere** ([`DataUplinkCutscene.cs`](Assets/Scripts/Vehicle/DataUplinkCutscene.cs)). There is no need to drive back to the landing beacon. Once the science is done, press `T` wherever you are with a good uplink:
+1. Data packets and radio rings stream up from the rover's high-gain antenna.
+2. The relay orbiter receives with its dish pointed at Mars. The download stops, small thrusters on the corners of the orbiter puff to start it turning and the opposite ones puff to stop it, so the same dish ends up facing Earth, and it transmits.
+3. The signal reaches Earth.
+4. In mission control the team sits at their consoles while the big screen decodes the data (with a progress bar). When it arrives, "SCIENCE DATA RECEIVED" comes up and everyone jumps up and cheers. The game ends there: MISSION COMPLETE and your results are on the big screen, with Retry, Main Menu and Quit buttons.
+
+`Space` skips the cutscene. The space and control-room sets are built in code the first time and kept far from the terrain. The landing beacon still works (`E` there does the same as `T`).
+
+**Instrument arm.** The arm is attached to the front of the body again (its base was saved 0.4 m out in front of the bracket). When it collects a sample it lifts it high, swings round above the deck, lowers it straight down into a hatch on top of the rover (which opens and closes), then stows.
+
+**Emote 6: Boomerang.** The helicopter pops out of the bay and flies to the arm, which grabs it by the mast, winds up and throws it. It spins out on a loop in front of the rover, comes back and is caught, then flies back over the bay and drops in.
+
+When the relay orbiter is looking for a rover that has driven out of range, it now chirps "beep bee-beep... boop boop?" instead of humming.
+
+In the Unity editor only, `F9` marks the science objectives as done and `F10` parks the rover in front of the nearest sample, for testing.
 
 ## Previous update (2026-12-14): sound, personality and a soft map edge
 
@@ -118,21 +136,36 @@ The rover has moved from a box hull on WheelColliders to a physically articulate
 - **Render pipeline:** Universal Render Pipeline
 - **Input:** Unity Input System with keyboard controls
 - **Current scene:** `Assets/Scenes/MarsRover_Test.unity`
-- **Mission:** *First Footprints* — three unique science scans, two rock samples, then return to the landing beacon and transmit
-- **Power:** Radioisotope generator (RTG); there is intentionally no battery-drain mechanic
+- **Mission:** *First Footprints*: find the targets with the scout helicopter, make three unique science scans and collect two rock samples, then transmit to Earth from anywhere
+- **Power:** the rover runs on a radioisotope generator (RTG) with no battery to manage; the scout helicopter has a solar battery
 
-The project is being built milestone by milestone. Milestones 0–8 have implementation in the project; gameplay and resolution verification remain outstanding. See the [progress tracker](docs/PROGRESS.md) for details and caveats.
+The project is being built milestone by milestone. See the [progress tracker](docs/PROGRESS.md) for details and caveats.
 
 ## Get started
 
 1. Open this repository in Unity **6000.6.9f1** or a compatible Unity 6.6 editor.
 2. Open `Assets/Scenes/MarsRover_Test.unity`.
 3. Enter Play mode. The mission briefing appears first; select **Start Mission** to drive.
-4. Follow the science markers, then return to the landing beacon to transmit your data.
+4. Press `H` to launch the scout helicopter and fly it to find the targets, then scan and collect them with the rover and press `T` to transmit.
 
-The whole scene can be regenerated from **Mars Rover → Build Mars Expedition Blockout** in the Unity editor. It rebuilds the rover's look and rocker-bogie rig on the existing `MarsRover` prefab (so that prefab must be present), regenerates the terrain, textures, rocks, sky and props, and saves `MarsRover_Test`. Generated assets go to `Assets/Generated/`. Building takes a little while because the textures and terrain are computed.
+The whole scene can be regenerated from **Resilliance → Build Mars Expedition Blockout** in the Unity editor. It rebuilds the rover's look and rocker-bogie rig on the existing `MarsRover` prefab (so that prefab must be present), regenerates the terrain, textures, rocks, sky and props, and saves `MarsRover_Test`. Generated assets go to `Assets/Generated/`. Building takes a little while because the textures and terrain are computed.
+
+### Building a Windows release
+
+1. In Unity, choose **Resilliance → Build Windows Release** ([`ReleaseBuilder.cs`](Assets/Editor/ReleaseBuilder.cs)). It sets the version (1.0.0), builds 64-bit Windows into `Builds/Windows`, and removes the debug folders that should not ship. The first build compiles every shader variant and can take over half an hour; later builds are much faster.
+2. Package it with [Inno Setup 6](https://jrsoftware.org/isinfo.php):
+
+   ```powershell
+   & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" Installer\Resilliance.iss
+   ```
+
+   The installer is written to `Builds/Installer/Resilliance-the-Rover-Setup-<version>.exe`. It installs for the current user without an admin prompt, with a Start menu entry, an optional desktop shortcut and an uninstaller. Change the version in both `ReleaseBuilder.cs` and `Resilliance.iss`, and keep the installer's `AppId` the same so updates replace the old install.
+
+`Builds/` is not tracked by git.
 
 ## Controls
+
+**Rover**
 
 | Input | Action |
 | --- | --- |
@@ -140,30 +173,49 @@ The whole scene can be regenerated from **Mars Rover → Build Mars Expedition B
 | `A` / `D` | Steer; at very low speed, pivot turn |
 | `Space` | Brake |
 | `E` | Interact with the nearest visible field object (deploys the instrument arm for scans and samples) |
+| `H` | Launch the scout helicopter (rover stopped); press again to bring it home |
+| `T` | Transmit the science data to Earth (once the objectives are done) |
 | `R` | Recover the rover to its last safe position |
 | `C` | Change camera view (Mast → Chase → Survey → Free Roam) |
 | `Esc` | Pause / resume |
-| `1`–`5` | Emotes: Dance, Spin, Bow, Shimmy, Moonwalk (W/A/S/D cancels) |
+| `1`–`6` | Emotes: Dance, Spin, Bow, Shimmy, Moonwalk, Boomerang (W/A/S/D cancels 1–5) |
 | Right mouse drag | Mast: pan and tilt the mast camera · Chase/Survey: orbit · Free Roam: look around |
 | Mouse wheel | Mast: zoom · Chase/Survey: distance · Free Roam: flying speed |
 | Middle click | Mast: recentre the camera · Free Roam: reset flying speed |
 | Arrow keys | Free Roam: fly forward, back and sideways |
 | `Page Up` / `Page Down` | Free Roam: rise / sink (hold `Shift` to go faster) |
 
+**Scout helicopter (while you fly it)**
+
+| Input | Action |
+| --- | --- |
+| `W` / `A` / `S` / `D` | Fly forward, left, back, right |
+| `Space` / `Ctrl` | Climb / sink |
+| Right mouse drag, arrow keys | Turn and tilt the camera |
+| Mouse wheel | Tilt the camera |
+| `F` | Thermal camera on / off |
+| `V` | Nose camera / chase view |
+| `H` | Fly home |
+
+`Space` skips the transmission cutscene. In the Unity editor only, `F9` completes the science objectives and `F10` parks the rover in front of the nearest sample, for testing.
+
 The camera starts at the rover mast; dragging the mouse turns the camera head on top of the mast too. The Free Roam camera flies independently of the rover and passes straight through rocks and terrain. WASD still drives the rover, so you can watch it from anywhere.
 
 ## Current mission loop
 
-1. Scan each of the three marked sites. The instrument arm unfolds, aims its spectrometer at the site, and stows again. A site only counts once.
-2. Collect the two rock samples. Park with the sample within about 1.7 m of the front of the rover so the arm can reach it. The inventory capacity is two.
-3. Return to the landing beacon and transmit the results.
-4. Retry the expedition or return to the briefing screen after completion.
+1. Launch the scout helicopter and fly it with the thermal camera on. Centre a heat signature within 22 m to lock on and mark it. Marked targets are highlighted on screen for the rover, with their distance.
+2. Drive to each marked science site and scan it. The instrument arm unfolds, aims its spectrometer at the site, and stows again. A site only counts once.
+3. Drive to each marked rock sample and collect it. Park with the sample within about 1.7 m of the front of the rover so the arm can reach it. The arm lifts it over the deck and drops it into the sample hatch. The inventory capacity is two.
+4. Press `T` anywhere with a good uplink. The data goes up to the relay orbiter, on to Earth and to mission control, where the results appear on the big screen.
+5. Retry the expedition, return to the briefing screen, or quit.
 
-The HUD shows scan and sample counts, the current objective, speed, terrain surface, and RTG power source. It does not show or drain a battery.
+The HUD shows scan and sample counts, the current objective, speed, terrain surface and the rover's RTG power source, plus a panel for the helicopter's battery and status.
 
 ## How it is put together
 
 ![Rover and mission system overview](docs/images/system-overview.svg)
+
+> The system diagram predates the helicopter and the transmission cutscene.
 
 ### Project layout
 
@@ -171,7 +223,8 @@ The HUD shows scan and sample counts, the current objective, speed, terrain surf
 Assets/
 ├── Editor/
 │   ├── RoverPrototypeBuilder.cs          # Builds the rover prefab and the expedition scene
-│   └── MarsWorldBuilder.cs               # Terrain, textures, rocks, sky, lighting, post-processing
+│   ├── MarsWorldBuilder.cs               # Terrain, textures, rocks, sky, lighting, post-processing
+│   └── ReleaseBuilder.cs                 # Windows release build
 ├── Generated/                            # Output of the builders (terrain, textures, meshes, materials)
 ├── Missions/FirstFootprints.asset        # Reusable mission configuration
 ├── Prefabs/
@@ -183,10 +236,11 @@ Assets/
 └── Scripts/
     ├── Audio/                            # Sound synthesis, rover audio, camera boot effect
     ├── Interaction/                      # Mission, scan, pickup, transmitter, prompts
-    └── Vehicle/                           # Rover physics, look, arm, emotes, comms range, camera
+    └── Vehicle/                           # Rover physics, look, arm, emotes, helicopter, cutscenes, camera
+Installer/Resilliance.iss                  # Inno Setup installer script
 ```
 
-The `MissionProgressTracker` is the mission state source. Interactables report scans, samples, and transmission attempts to it; the HUD and menus read the same state. The rover power system remains unconstrained to match the RTG design decision.
+The `MissionProgressTracker` is the mission state source. Interactables report scans, samples, and transmission attempts to it; the HUD and menus read the same state. The rover's power is unconstrained to match the RTG design decision; only the helicopter has a battery.
 
 ### Key implementations
 
@@ -196,19 +250,22 @@ The `MissionProgressTracker` is the mission state source. Interactables report s
 | Terrain grip profiles | [`RoverSurface.cs`](Assets/Scripts/Vehicle/RoverSurface.cs) |
 | Camera views and controls | [`RoverCameraController.cs`](Assets/Scripts/Vehicle/RoverCameraController.cs) |
 | Mission state, HUD, and menus | [`MissionProgressTracker.cs`](Assets/Scripts/Interaction/MissionProgressTracker.cs) |
-| Instrument arm | [`RoverInstrumentArm.cs`](Assets/Scripts/Vehicle/RoverInstrumentArm.cs) |
+| Instrument arm and sample hatch | [`RoverInstrumentArm.cs`](Assets/Scripts/Vehicle/RoverInstrumentArm.cs) |
+| Scout helicopter, thermal camera, boomerang emote | [`MarsHelicopter.cs`](Assets/Scripts/Vehicle/MarsHelicopter.cs) |
+| Transmission cutscene and mission control | [`DataUplinkCutscene.cs`](Assets/Scripts/Vehicle/DataUplinkCutscene.cs) |
 | Interactions and scanning | [`RoverInteractor.cs`](Assets/Scripts/Interaction/RoverInteractor.cs), [`ScanSiteInteractable.cs`](Assets/Scripts/Interaction/ScanSiteInteractable.cs) |
-| Samples and base transmission | [`SamplePickupInteractable.cs`](Assets/Scripts/Interaction/SamplePickupInteractable.cs), [`BaseTransmitterInteractable.cs`](Assets/Scripts/Interaction/BaseTransmitterInteractable.cs) |
+| Samples and the landing beacon | [`SamplePickupInteractable.cs`](Assets/Scripts/Interaction/SamplePickupInteractable.cs), [`BaseTransmitterInteractable.cs`](Assets/Scripts/Interaction/BaseTransmitterInteractable.cs) |
 | Sound synthesis and playback | [`SoundSynth.cs`](Assets/Scripts/Audio/SoundSynth.cs), [`SoundSynthMusic.cs`](Assets/Scripts/Audio/SoundSynthMusic.cs), [`RoverAudio.cs`](Assets/Scripts/Audio/RoverAudio.cs) |
-| Emotes | [`RoverEmotes.cs`](Assets/Scripts/Vehicle/RoverEmotes.cs) |
+| Emotes 1–5 | [`RoverEmotes.cs`](Assets/Scripts/Vehicle/RoverEmotes.cs) |
 | Map edge and orbiter cutscene | [`CommsRangeMonitor.cs`](Assets/Scripts/Vehicle/CommsRangeMonitor.cs) |
 | Scene and prefab generation | [`RoverPrototypeBuilder.cs`](Assets/Editor/RoverPrototypeBuilder.cs) |
+| Windows release build and installer | [`ReleaseBuilder.cs`](Assets/Editor/ReleaseBuilder.cs), [`Resilliance.iss`](Installer/Resilliance.iss) |
 
 ## Progress and next steps
 
-The [milestone tracker](docs/PROGRESS.md) records completed implementation, intentional scope decisions, and pending checks. **Milestone 9 — audio, effects, and visual pass** is in progress: the visual overhaul, synthesised audio, camera boot effect, emotes and the comms-range cutscene are in. Milestone 10 is reserved for full mission testing, balancing, and a build.
+The [milestone tracker](docs/PROGRESS.md) records completed implementation, intentional scope decisions, and pending checks. **Milestone 10, the scout helicopter, transmit-from-anywhere and the first Windows release**, is in.
 
-**Verification note:** Unity has compiled the current scripts and the scene builder has generated the scene. The complete expedition loop and common desktop resolutions have not yet been play-tested, so implementation status should not be read as acceptance-test sign-off.
+**Verification note:** each feature above was tried in Play mode in the Unity editor, mostly with the editor-only test keys. A full mission has not been played start to finish, the transmission and helicopter sounds have not been listened to, and the installer has not been rebuilt since these changes (the last one built predates the helicopter launch bay and the transmission cutscene).
 
 ## Keeping this page current
 

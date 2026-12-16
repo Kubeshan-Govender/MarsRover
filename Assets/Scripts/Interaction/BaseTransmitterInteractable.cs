@@ -1,6 +1,6 @@
 using UnityEngine;
 
-/// <summary>Validates and transmits completed expedition science data at the landing zone.</summary>
+/// <summary>The landing beacon. Interacting with it sends the science data, the same as pressing T anywhere.</summary>
 public sealed class BaseTransmitterInteractable : InteractableBehaviour
 {
     private MissionProgressTracker mission;
@@ -21,7 +21,7 @@ public sealed class BaseTransmitterInteractable : InteractableBehaviour
             interactor.ShowFeedback("Mission system is unavailable.");
             return;
         }
-        mission.TryTransmit(true, out string result);
+        mission.TryTransmit(out string result);
         interactor.ShowFeedback(result);
     }
 }

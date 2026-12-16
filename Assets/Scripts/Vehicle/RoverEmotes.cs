@@ -311,7 +311,7 @@ public sealed class RoverEmotes : MonoBehaviour
     {
         if (Time.timeScale == 0f || rover == null || rover.CinematicHold) return;
         GUI.Label(new Rect(16f, Screen.height - 34f, 600f, 24f),
-            "Emotes:  1 Dance   2 Spin   3 Bow   4 Shimmy   5 Moonwalk   (C: Chase view to watch)");
+            "Emotes:  1 Dance   2 Spin   3 Bow   4 Shimmy   5 Moonwalk   6 Boomerang   (C: Chase view to watch)");
         if (!Playing) return;
 
         noteStyle ??= new GUIStyle(GUI.skin.label) { fontSize = 26, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };

@@ -64,6 +64,7 @@ public sealed class SamplePickupInteractable : InteractableBehaviour
             Tool = ArmTool.Scoop,
             WorkSeconds = scoopSeconds,
             WorkLabel = "Collecting rock sample",
+            DepositInHatch = true, // carried over the deck and dropped into the sample hatch
             OnWorkComplete = () =>
             {
                 SetCollidersEnabled(false);

@@ -3835,7 +3835,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c6afbebf46c35524c870225898b1c639, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::RoverInstrumentArm
-  mountPosition: {x: 0, y: 0.9, z: 1.84}
+  mountPosition: {x: 0, y: 0.86, z: 1.58}
   upperArmLength: 1.05
   forearmLength: 0.95
   turretLength: 0.42

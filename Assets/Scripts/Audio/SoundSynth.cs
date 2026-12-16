@@ -6,7 +6,8 @@ using UnityEngine;
 public enum Sfx
 {
     Click, Error, WarningBeep, SignalLost, Whoosh, Puzzled, Found, BeamCharge, Land, Restored,
-    Recover, ScanComplete, SampleStored, MissionComplete, MissionStart, Spin, Gong, CameraStatic, ArmStart, ArmStop
+    Recover, ScanComplete, SampleStored, MissionComplete, MissionStart, Spin, Gong, CameraStatic, ArmStart, ArmStop,
+    Chatter, Thruster
 }
 
 /// <summary>Looping sounds whose volume and pitch follow the game.</summary>
@@ -104,6 +105,45 @@ public static partial class SoundSynth
                 Voice(b, 0f, 0.22f, 64f, 63f, Vowel.Mm, Vowel.Mm, 0.5f, vibrato: 0f);
                 Voice(b, 0.32f, 0.55f, 60f, 69f, Vowel.Uh, Vowel.Ee, 0.55f, vibrato: 0.2f);
                 Reverb(b, 0.3f);
+                return b;
+
+            case Sfx.Chatter:
+            {
+                // Robot chatter while the orbiter hunts for the rover: "beep bee-beep... boop boop?"
+                b = Buffer(2.2f);
+                // (start, length, from Hz, to Hz): short chirps with little pitch bends.
+                float[,] notes =
+                {
+                    { 0.00f, 0.11f, 1760f, 1760f }, { 0.16f, 0.06f, 2090f, 2200f }, { 0.24f, 0.08f, 1570f, 1900f },
+                    { 0.48f, 0.16f, 880f, 830f }, { 0.70f, 0.20f, 700f, 520f },
+                    { 1.10f, 0.07f, 1980f, 1980f }, { 1.20f, 0.07f, 2350f, 2350f }, { 1.40f, 0.26f, 900f, 1350f },
+                };
+                for (int k = 0; k < notes.GetLength(0); k++)
+                {
+                    int s = Index(notes[k, 0]), n = Index(notes[k, 1]);
+                    double phase = 0;
+                    for (int i = 0; i < n && s + i < b.Length; i++)
+                    {
+                        float t = i / (float)Rate, u = t / notes[k, 1];
+                        phase += Mathf.Lerp(notes[k, 2], notes[k, 3], u) / Rate;
+                        float env = Mathf.Clamp01(t / 0.004f) * Mathf.Clamp01((notes[k, 1] - t) / 0.012f);
+                        // Soft square-ish wave: a sine plus a little third harmonic, for a chirpy droid tone.
+                        float w = (float)(Math.Sin(2.0 * Math.PI * phase) + Math.Sin(6.0 * Math.PI * phase) * 0.25);
+                        b[s + i] += w * 0.32f * env;
+                    }
+                }
+                LowPass(b, 5000f);
+                Reverb(b, 0.18f);
+                return b;
+            }
+
+            case Sfx.Thruster:
+                // Cold-gas attitude jet: a short, sharp hiss of gas with a soft pop at the start.
+                b = Buffer(0.8f);
+                NoiseSweep(b, rng, 0f, 0.45f, t => 4200f - t * 2000f, 1.1f, 0.55f,
+                    t => Mathf.Clamp01(t / 0.01f) * Mathf.Exp(-t / 0.16f));
+                Tone(b, 0f, 0.06f, 140f, 0.25f, 0.02f);
+                Reverb(b, 0.12f);
                 return b;
 
             case Sfx.Found:

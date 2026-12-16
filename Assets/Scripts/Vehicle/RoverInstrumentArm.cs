@@ -22,6 +22,8 @@ public sealed class ArmTask
     public Action OnStowed;
     /// <summary>Called if the task is cancelled before it completes.</summary>
     public Action OnCancelled;
+    /// <summary>After the work, swing back over the deck and drop the carried item into the sample hatch.</summary>
+    public bool DepositInHatch;
 }
 
 /// <summary>
@@ -35,7 +37,7 @@ public sealed class ArmTask
 public sealed class RoverInstrumentArm : MonoBehaviour
 {
     [Header("Geometry (rover-local metres)")]
-    [SerializeField] private Vector3 mountPosition = new Vector3(0f, 0.86f, 1.62f);
+    [SerializeField] private Vector3 mountPosition = new Vector3(0f, 0.86f, 1.58f);
     [SerializeField, Min(0.2f)] private float upperArmLength = 1.05f;
     [SerializeField, Min(0.2f)] private float forearmLength = 0.95f;
     [SerializeField, Min(0.1f)] private float turretLength = 0.42f;
@@ -69,9 +71,9 @@ public sealed class RoverInstrumentArm : MonoBehaviour
     private static readonly Pose ReadyPose = new Pose(0f, 25f, 95f, 45f);
 
     private enum PoseKey { Stow, Ready, Target, Snapshot }
-    private enum Phase { Idle, Unfolding, Reaching, Working, Retracting, Folding }
+    private enum Phase { Idle, Unfolding, Reaching, Working, Retracting, Folding, ToHatch, Depositing, FromHatch }
 
-    private Transform mount, azimuth, shoulder, elbow, wrist, turretHead, toolTip;
+    private Transform mount, azimuth, shoulder, elbow, wrist, turretHead, toolTip, hatchLid;
     private LineRenderer laser;
     private RoverController rover;
     private RoverInteractor interactor;
@@ -152,6 +154,7 @@ public sealed class RoverInstrumentArm : MonoBehaviour
         currentPose = StowPose;
         if (mount != null) ApplyPose(StowPose);
         if (laser != null) laser.enabled = false;
+        SetHatchOpen(0f);
         if (interactor != null) interactor.ClearProgressFeedback();
         SetRoverHold(false);
     }
@@ -170,7 +173,7 @@ public sealed class RoverInstrumentArm : MonoBehaviour
 
     private void DropCarried()
     {
-        if (carried != null && carried.parent == toolTip) carried.SetParent(null, true);
+        if (carried != null && (carried.parent == toolTip || carried.parent == transform)) carried.SetParent(null, true);
         carried = null;
     }
 
@@ -212,9 +215,34 @@ public sealed class RoverInstrumentArm : MonoBehaviour
                 {
                     AnimateTool(false);
                     retractFrom = PoseKey.Target;
-                    SetPhase(Phase.Retracting);
+                    if (task.DepositInHatch && hatchLid != null)
+                    {
+                        // Lift high, spin round over the left of the deck (away from the mast), then lower straight into the hatch.
+                        hatchPose = SolveTarget(transform.TransformPoint(HatchLocal + Vector3.up * 0.3f), ArmTool.Scoop, false);
+                        if (hatchPose.Yaw > 0f) hatchPose.Yaw -= 360f;
+                        Pose target = GetPose(PoseKey.Target);
+                        hatchHighPose = SolveTarget(transform.TransformPoint(HatchLocal + Vector3.up * 0.8f), ArmTool.Scoop, false);
+                        if (hatchHighPose.Yaw > 0f) hatchHighPose.Yaw -= 360f;
+                        route = new[] { target, Lift(target.Yaw), Lift(hatchPose.Yaw), hatchHighPose, hatchPose };
+                        routeIndex = 0;
+                        SetPhase(Phase.ToHatch);
+                    }
+                    else SetPhase(Phase.Retracting);
                     task.OnWorkComplete?.Invoke();
                 }
+                break;
+            case Phase.ToHatch:
+                FollowRoute(Phase.Depositing);
+                Status("Carrying the sample to the sample hatch…");
+                break;
+            case Phase.Depositing:
+                Deposit();
+                Status("Storing the sample…");
+                break;
+            case Phase.FromHatch:
+                FollowRoute(Phase.Idle);
+                Status("Instrument arm stowing…");
+                if (phase == Phase.Idle) FinishTask();
                 break;
             case Phase.Retracting:
                 AnimateTool(false);
@@ -227,6 +255,94 @@ public sealed class RoverInstrumentArm : MonoBehaviour
                 if (phase == Phase.Idle) FinishTask();
                 break;
         }
+    }
+
+    // ---- Sample hatch --------------------------------------------------------------------
+
+    /// <summary>Front of the warm-electronics box, in rover space.</summary>
+    private const float BodyFrontZ = 1.45f;
+    /// <summary>Sample hatch on top of the gold instrument box at the front of the deck.</summary>
+    private static readonly Vector3 HatchLocal = new Vector3(-0.15f, 1.18f, 1.12f);
+    private const float LegSeconds = 0.8f;
+    private const float DepositSeconds = 1.6f;
+
+    private Pose[] route;
+    private int routeIndex;
+    private Pose hatchPose, hatchHighPose;
+    private Vector3 dropStartLocal;
+    private bool dropped;
+
+    /// <summary>
+    /// Arm raised high with the forearm tilted up and the scoop hanging straight down: the sample
+    /// is carried about a metre above the deck, so the arm swings round clear of the body and mast.
+    /// </summary>
+    private static Pose Lift(float yaw) => new Pose(yaw, 85f, 60f, 90f);
+
+    /// <summary>Steps through <see cref="route"/>; yaw is interpolated linearly so the swing direction is fixed.</summary>
+    private void FollowRoute(Phase next)
+    {
+        float t = Mathf.Clamp01(phaseTime / LegSeconds);
+        float s = Mathf.SmoothStep(0f, 1f, t);
+        Pose a = route[routeIndex], b = route[routeIndex + 1];
+        currentPose = new Pose(Mathf.Lerp(a.Yaw, b.Yaw, s), Mathf.Lerp(a.Elevation, b.Elevation, s),
+            Mathf.Lerp(a.Bend, b.Bend, s), Mathf.Lerp(a.ToolPitch, b.ToolPitch, s));
+        ApplyPose(currentPose);
+        if (t < 1f) return;
+        routeIndex++;
+        phaseTime = 0f;
+        if (routeIndex < route.Length - 1) return;
+        if (next == Phase.Depositing) dropped = false;
+        SetPhase(next);
+    }
+
+    /// <summary>Open the hatch, lower the sample in, close the hatch, then head home.</summary>
+    private void Deposit()
+    {
+        float t = phaseTime;
+        float open = Mathf.SmoothStep(0f, 1f, t / 0.4f) * (1f - Mathf.SmoothStep(0f, 1f, (t - 1.05f) / 0.45f));
+        SetHatchOpen(open);
+        if (t >= 0.45f && !dropped && carried != null)
+        {
+            dropped = true;
+            carried.SetParent(transform, true); // rides with the rover from now on
+            dropStartLocal = carried.localPosition;
+        }
+        if (dropped && carried != null)
+        {
+            float d = Mathf.SmoothStep(0f, 1f, (t - 0.45f) / 0.45f);
+            carried.localPosition = Vector3.Lerp(dropStartLocal, HatchLocal + Vector3.down * 0.08f, d);
+        }
+        if (t < DepositSeconds) return;
+        SetHatchOpen(0f);
+        route = new[] { hatchPose, hatchHighPose, Lift(hatchPose.Yaw), Lift(0f), StowPose };
+        routeIndex = 0;
+        SetPhase(Phase.FromHatch);
+    }
+
+    private void SetHatchOpen(float amount)
+    {
+        if (hatchLid != null) hatchLid.localRotation = Quaternion.Euler(0f, 0f, -115f * Mathf.Clamp01(amount));
+    }
+
+    private void BuildHatch(Material[] palette)
+    {
+        Transform old = transform.Find("Sample Hatch");
+        if (old != null) Destroy(old.gameObject);
+        Transform hatch = Node("Sample Hatch", transform, HatchLocal);
+        // Dark frame around an opening, with the lid hinged along its right-hand edge.
+        Material dark = palette[RoverLook.Dark];
+        Box(hatch, "Hatch Frame Front", new Vector3(-0.19f, 0.012f, 0.15f), new Vector3(0.19f, 0.012f, 0.15f), 0.03f, dark);
+        Box(hatch, "Hatch Frame Back", new Vector3(-0.19f, 0.012f, -0.15f), new Vector3(0.19f, 0.012f, -0.15f), 0.03f, dark);
+        Box(hatch, "Hatch Frame Left", new Vector3(-0.19f, 0.012f, -0.15f), new Vector3(-0.19f, 0.012f, 0.15f), 0.03f, dark);
+        Box(hatch, "Hatch Frame Right", new Vector3(0.19f, 0.012f, -0.15f), new Vector3(0.19f, 0.012f, 0.15f), 0.03f, dark);
+        Transform well = Visual(hatch, "Hatch Well", PrimitiveType.Cube, palette[RoverLook.Lens]);
+        well.localPosition = new Vector3(0f, 0.004f, 0f);
+        well.localScale = new Vector3(0.34f, 0.004f, 0.26f);
+        hatchLid = Node("Hatch Lid", hatch, new Vector3(0.17f, 0.03f, 0f));
+        Transform lid = Visual(hatchLid, "Lid", PrimitiveType.Cube, palette[RoverLook.Body]);
+        lid.localPosition = new Vector3(-0.17f, 0f, 0f);
+        lid.localScale = new Vector3(0.34f, 0.02f, 0.28f);
+        Cylinder(hatchLid, "Hinge", Vector3.zero, Vector3.forward, 0.025f, 0.28f, palette[RoverLook.Metal]);
     }
 
     private void FinishTask()
@@ -263,10 +379,11 @@ public sealed class RoverInstrumentArm : MonoBehaviour
     }
 
     /// <summary>Two-link inverse kinematics in the vertical plane that the azimuth joint points along.</summary>
-    private Pose SolveTarget(Vector3 worldTarget, ArmTool tool)
+    private Pose SolveTarget(Vector3 worldTarget, ArmTool tool, bool clampYaw = true)
     {
         Vector3 local = mount.InverseTransformPoint(worldTarget);
-        float yaw = Mathf.Clamp(Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg, -azimuthLimitDegrees, azimuthLimitDegrees);
+        float yaw = Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg;
+        if (clampYaw) yaw = Mathf.Clamp(yaw, -azimuthLimitDegrees, azimuthLimitDegrees);
         float distance = new Vector2(local.x, local.z).magnitude; // horizontal distance in the arm plane
         float height = local.y;
 
@@ -380,7 +497,11 @@ public sealed class RoverInstrumentArm : MonoBehaviour
 
         mount = Node("Instrument Arm", transform, mountPosition);
         // Bracket from the body's front face out to the azimuth joint.
-        Box(mount, "Mount Bracket", new Vector3(0f, 0f, -0.16f), Vector3.zero, 0.2f, dark);
+        // Bracket from the body's front face out to the azimuth joint, so the arm is visibly attached.
+        float faceZ = BodyFrontZ - mountPosition.z - 0.03f;
+        Box(mount, "Mount Bracket", new Vector3(0f, 0f, faceZ), Vector3.zero, 0.24f, dark);
+        Box(mount, "Mount Plate", new Vector3(-0.2f, 0f, faceZ), new Vector3(0.2f, 0f, faceZ), 0.3f, dark);
+        BuildHatch(palette);
 
         azimuth = Node("Arm Azimuth", mount, Vector3.zero);
         Cylinder(azimuth, "Azimuth Actuator", Vector3.zero, Vector3.up, 0.22f, 0.16f, accent);
