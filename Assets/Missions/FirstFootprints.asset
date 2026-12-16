@@ -14,7 +14,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::MissionDefinition
   missionId: first_footprints
   missionTitle: First Footprints
-  briefing: Survey three science sites, collect two rock samples, then return to the landing zone and transmit your findings.
+  briefing: Find three science sites and two rock samples with the scout helicopter, scan and collect them, then transmit your findings to Earth.
   requiredScans: 3
   requiredSamples: 2
-  requireReturnToBase: 1

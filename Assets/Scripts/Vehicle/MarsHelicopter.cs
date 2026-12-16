@@ -3,56 +3,75 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// The rover's solar-powered scout helicopter. It rides on the rover's rear deck and charges
-/// its battery from its solar panel. Press H (with the rover stopped) and it spins up, climbs
-/// to survey altitude above the rover and runs a thermal scan: the camera switches to its
-/// downward heat-map view and a sweep ring spreads out across the ground, lighting up the
-/// heat signatures of rock samples and science sites within range. It then flies back and
-/// lands on the deck. Targets it has found stay marked on screen in every camera view,
-/// which is how the player finds the samples (there are no flags in the world).
+/// The rover's solar-powered scout helicopter. It travels folded up inside a launch bay in the
+/// rover's rear deck.
 ///
-/// Flying drains the battery. The helicopter always keeps enough charge to get home: when the
-/// battery falls to what the return flight needs, it ends the scan and comes back.
+/// Press H with the rover stopped. The bay lid flips open and, with a puff of smoke, a launch
+/// charge pops the folded helicopter up out of the top of the rover. In mid-air its legs swing
+/// down and its rotor blades fold out, the rotors catch it, and it climbs away. You then fly it
+/// yourself through its camera. With the thermal camera on (F), warm targets glow in the feed;
+/// keep one in view for a moment and the camera locks on and marks it. Marked targets stay
+/// highlighted on screen for the rover in every camera view, which is how samples and science
+/// sites are found (there are no flags in the world).
+///
+/// Press H again, or run the battery down to what the trip home needs, and it flies back, hovers
+/// over the bay, folds up and drops back inside. The rover stays parked while it is out.
 /// </summary>
 [RequireComponent(typeof(RoverController))]
 public sealed class MarsHelicopter : MonoBehaviour
 {
-    [Header("Thermal survey")]
-    [SerializeField, Min(5f)] private float scanAltitude = 30f;
-    [SerializeField, Min(5f), Tooltip("Ground distance from the rover the thermal camera can resolve targets.")]
-    private float scanRadius = 26f;
-    [SerializeField, Min(1f)] private float scanSeconds = 7f;
-    [SerializeField, Min(0.5f)] private float climbSpeed = 5f;
-    [SerializeField, Min(0.5f)] private float cruiseSpeed = 7f;
+    [Header("Flying")]
+    [SerializeField, Min(1f)] private float flySpeed = 6f;
+    [SerializeField, Min(0.5f)] private float climbRate = 3f;
+    [SerializeField, Min(1f)] private float cruiseSpeed = 7f;
+    [SerializeField, Min(0.5f)] private float minAltitude = 1.2f;
+    [SerializeField, Min(5f)] private float maxAltitude = 35f;
+    [SerializeField, Min(10f), Tooltip("How far the helicopter can fly from the rover before the radio link limits it.")]
+    private float radioRange = 60f;
+    [SerializeField, Min(0f)] private float lookSensitivity = 0.12f;
+
+    [Header("Thermal camera")]
+    [SerializeField, Min(5f)] private float detectionRange = 22f;
+    [SerializeField, Min(0.1f), Tooltip("Seconds a target must stay in view before the camera locks on and marks it.")]
+    private float lockSeconds = 1f;
 
     [Header("Solar battery (percent)")]
     [SerializeField, Range(0f, 100f)] private float startCharge = 100f;
-    [SerializeField, Min(0f), Tooltip("Charge gained per second from the solar panel while parked on the rover.")]
+    [SerializeField, Min(0f), Tooltip("Charge gained per second while stowed in the rover.")]
     private float solarChargePerSecond = 1.25f;
-    [SerializeField, Min(0f), Tooltip("Charge used per second in flight.")]
-    private float flightDrainPerSecond = 2.6f;
-    [SerializeField, Range(0f, 100f)] private float minLaunchCharge = 35f;
+    [SerializeField, Min(0f), Tooltip("Charge used per second while the rotors turn.")]
+    private float flightDrainPerSecond = 1f;
+    [SerializeField, Range(0f, 100f)] private float minLaunchCharge = 30f;
     [SerializeField, Min(0f), Tooltip("Extra charge kept back on top of what the flight home needs.")]
     private float reserveMargin = 4f;
 
-    private enum Phase { Docked, SpinUp, Climb, Scan, Return, Land, SpinDown }
+    private enum Phase { Docked, Launch, Climb, Pilot, Return, Settle, Stow, Boomerang }
 
-    private static readonly Vector3 DockLocal = new Vector3(0.35f, 1.12f, -0.72f);
-    private const float ModelScale = 1.25f;
-    private const float SpinTime = 1.5f;      // rotors spinning up or down on the deck
-    private const float LandHeight = 2f;      // final vertical descent onto the deck
-    private const float LandSpeed = 0.9f;
+    /// <summary>The launch bay: a hatch in the rear deck, right of centre (rover space, on the deck top).</summary>
+    private static readonly Vector3 BayLocal = new Vector3(0.3f, 1.12f, -0.75f);
+    private const float ModelScale = 0.95f;
+    private const float LaunchTime = 2.4f;    // lid opens, pop, unfold, rotors catch it
+    private const float StowTime = 1.4f;      // fold up over the bay, drop in, lid closes
+    private const float PopHeight = 3f;       // how high the launch charge throws it above the deck
+    private const float SettleHeight = 1.1f;  // where it hovers over the bay before folding up
+    private const float SpinTime = 1.5f;
+    private const float ClimbHeight = 6f;
+    private const float ReturnHeight = 3f;
     private const float RotorDegreesPerSecond = 1500f;
-    private const float StaticFlashTime = 0.45f;
+    private const float MapLimit = 42f;
+    private const float StaticFlashTime = 0.4f;
 
     private sealed class Target
     {
         public InteractableBehaviour Interactable;
         public bool IsSample;
         public bool Revealed;
-        public float RevealedAt;
+        public float Lock;
+        public bool InView;
         public bool Available => Interactable != null && Interactable.gameObject.activeInHierarchy && Interactable.IsAvailable;
         public Vector3 Position => Interactable.transform.position;
+        public Vector3 AimPoint => Position + Vector3.up * (IsSample ? 0.25f : 0.9f);
+        public string Name => IsSample ? "SAMPLE" : "SCIENCE SITE";
     }
 
     private RoverController rover;
@@ -64,27 +83,40 @@ public sealed class MarsHelicopter : MonoBehaviour
     private MissionProgressTracker mission;
     private Camera cam;
 
-    private Transform heli, rotorUpper, rotorLower;
+    private Transform heli, rotorUpper, rotorLower, bayLid;
+    private readonly List<Transform> legs = new List<Transform>();
+    private readonly List<Quaternion> legOpen = new List<Quaternion>();
+    private readonly List<Transform> blades = new List<Transform>();
+    private readonly List<float> bladeFoldSign = new List<float>();
+    private readonly List<Quaternion> bladeOpen = new List<Quaternion>();
+    private SmokePuffs smoke;
     private readonly List<Target> targets = new List<Target>();
 
     private Phase phase = Phase.Docked;
     private float phaseTime;
     private float rotorSpeed;   // 0..1
     private float rotorAngle;
-    private Vector3 scanCentre;
-    private float scanTime;
-    private float scanEndTime = -100f;
     private bool returningForBattery;
     private float staticFlashUntil = -100f;
-    private float bob;
+    private bool popped, droppedIn;
+    private Vector3 shotAnchor;    // world: fixed camera spot for the launch and landing shots
+
+    // Piloting.
+    private float yaw;
+    private float cameraPitch = 25f;
+    private Vector3 velocity;
+    private bool onboardView = true;
+    private bool thermal = true;
+    private float defaultFieldOfView = 60f;
+    private bool cameraOwned;
 
     private static Texture2D white, heat, legend;
-    private GUIStyle titleStyle, textStyle, labelStyle, markerStyle;
+    private GUIStyle titleStyle, textStyle, labelStyle, markerStyle, warnStyle;
 
     /// <summary>Battery charge, 0 to 100.</summary>
     public float Charge { get; private set; }
-    public bool Flying => phase != Phase.Docked;
-    public bool ScanViewActive => phase == Phase.Scan;
+    /// <summary>True whenever the helicopter is out of its launch bay.</summary>
+    public bool IsDeployed => phase != Phase.Docked;
     public int TargetsFound { get { int n = 0; foreach (Target t in targets) if (t.Revealed) n++; return n; } }
     public int SamplesFound { get { int n = 0; foreach (Target t in targets) if (t.Revealed && t.IsSample) n++; return n; } }
 
@@ -111,13 +143,18 @@ public sealed class MarsHelicopter : MonoBehaviour
         interactor = GetComponent<RoverInteractor>();
         mission = GetComponent<MissionProgressTracker>();
         cam = cameraRig != null && cameraRig.ViewCamera != null ? cameraRig.ViewCamera : Camera.main;
+        if (cam != null) defaultFieldOfView = cam.fieldOfView;
         BuildHelicopter();
+        BuildBay();
+        smoke = new SmokePuffs(28);
+        Stow();
         FindTargets();
     }
 
     private void OnDestroy()
     {
         if (heli != null) Destroy(heli.gameObject);
+        smoke?.Destroy();
     }
 
     private void FindTargets()
@@ -129,17 +166,17 @@ public sealed class MarsHelicopter : MonoBehaviour
             targets.Add(new Target { Interactable = s, IsSample = false });
     }
 
-    /// <summary>Lands the helicopter back on the deck with a full battery and forgets what it found.</summary>
+    /// <summary>Stows the helicopter with a full battery and forgets what it found.</summary>
     public void ResetForMission()
     {
-        if (phase == Phase.Scan) ExitScanView();
+        if (phase == Phase.Boomerang) EndBoomerangHold();
+        if (phase != Phase.Docked) ReleaseRoverAndCamera();
         SetPhase(Phase.Docked);
-        rotorSpeed = 0f;
+        velocity = Vector3.zero;
         returningForBattery = false;
         Charge = startCharge;
-        scanEndTime = -100f;
-        foreach (Target t in targets) t.Revealed = false;
-        Dock();
+        foreach (Target t in targets) { t.Revealed = false; t.Lock = 0f; }
+        Stow();
         RoverAudio.SetLoop(Loop.Rotor, 0f);
     }
 
@@ -152,10 +189,9 @@ public sealed class MarsHelicopter : MonoBehaviour
         phaseTime += dt;
 
         Keyboard keyboard = Keyboard.current;
-        bool hPressed = keyboard != null && keyboard.hKey.wasPressedThisFrame
-            && mission != null && mission.IsMissionStarted && mission.State != MissionState.Completed;
+        bool missionLive = mission != null && mission.IsMissionStarted && mission.State != MissionState.Completed;
+        bool hPressed = keyboard != null && keyboard.hKey.wasPressedThisFrame && missionLive;
 
-        // Battery: solar charging on the deck, draining while the rotors turn.
         if (phase == Phase.Docked)
             Charge = Mathf.Min(100f, Charge + solarChargePerSecond * dt);
         else
@@ -165,89 +201,194 @@ public sealed class MarsHelicopter : MonoBehaviour
         {
             case Phase.Docked:
                 if (hPressed) TryLaunch();
+                else if (missionLive && keyboard != null && keyboard.digit6Key.wasPressedThisFrame) TryBoomerang();
                 break;
 
-            case Phase.SpinUp:
-                rotorSpeed = Mathf.Clamp01(phaseTime / SpinTime);
-                if (phaseTime >= SpinTime)
+            case Phase.Boomerang:
+                UpdateBoomerang(dt);
+                break;
+
+            case Phase.Launch:
+                if (UpdateLaunch(phaseTime))
                 {
-                    heli.SetParent(null, true);
-                    scanCentre = transform.position;
+                    yaw = heli.eulerAngles.y;
                     SetPhase(Phase.Climb);
                 }
                 break;
 
             case Phase.Climb:
             {
-                Vector3 hover = HoverPoint();
-                // Lift straight off the deck first, then climb towards the survey point.
-                Vector3 goal = heli.position.y < DockWorld().y + LandHeight ? heli.position + Vector3.up * 5f : hover;
-                Fly(goal, climbSpeed, dt);
-                if (Vector3.Distance(heli.position, hover) < 0.2f) EnterScanView();
-                else if (hPressed || NeedsToReturn()) BeginReturn(!hPressed);
-                break;
-            }
-
-            case Phase.Scan:
-            {
-                Vector3 hover = HoverPoint() + Vector3.up * (Mathf.Sin(Time.time * 1.3f) * 0.25f);
-                Fly(hover, 1.5f, dt);
-                heli.rotation = Quaternion.Euler(0f, heli.eulerAngles.y + 6f * dt, 0f);
-                float previous = scanTime;
-                scanTime = Mathf.Min(scanTime + dt, scanSeconds);
-                RevealTargets(SweepRadius(scanTime));
-                if (previous < scanSeconds && scanTime >= scanSeconds) OnSweepComplete();
-                bool done = scanTime >= scanSeconds && phaseTime >= scanSeconds + 1.6f;
-                if (done || hPressed) BeginReturn(false);
-                else if (NeedsToReturn()) BeginReturn(true);
-                break;
-            }
-
-            case Phase.Return:
-            {
-                Vector3 above = DockWorld() + Vector3.up * LandHeight;
-                Fly(above, cruiseSpeed, dt);
-                if (Vector3.Distance(heli.position, above) < 0.15f) SetPhase(Phase.Land);
-                break;
-            }
-
-            case Phase.Land:
-            {
-                // Follow the deck down, matching the rover's heading.
-                Vector3 dock = DockWorld();
                 Vector3 p = heli.position;
-                Vector3 overDock = new Vector3(dock.x, p.y, dock.z);
-                p = Vector3.MoveTowards(overDock, dock, LandSpeed * dt);
-                heli.position = p;
-                heli.rotation = Quaternion.Slerp(heli.rotation, transform.rotation, 1f - Mathf.Exp(-4f * dt));
-                if (Vector3.Distance(p, dock) < 0.01f)
+                Vector3 goal = new Vector3(p.x, GroundHeight(p) + ClimbHeight, p.z);
+                Fly(goal, climbRate, dt, yaw);
+                if (Vector3.Distance(heli.position, goal) < 0.05f)
                 {
-                    Dock();
-                    RoverAudio.Play(Sfx.Land, 0.5f);
-                    SetPhase(Phase.SpinDown);
+                    velocity = Vector3.zero;
+                    staticFlashUntil = Time.unscaledTime + StaticFlashTime;
+                    if (interactor != null) interactor.ShowFeedback("Helicopter airborne. You have control.");
+                    SetPhase(Phase.Pilot);
                 }
                 break;
             }
 
-            case Phase.SpinDown:
-                rotorSpeed = 1f - Mathf.Clamp01(phaseTime / SpinTime);
-                if (phaseTime >= SpinTime)
+            case Phase.Pilot:
+                Pilot(keyboard, dt);
+                UpdateDetection(dt);
+                if (hPressed) BeginReturn(false);
+                else if (NeedsToReturn()) BeginReturn(true);
+                break;
+
+            case Phase.Return:
+            {
+                Vector3 goal = BayWorld() + Vector3.up * ReturnHeight;
+                // Clear the ground on the way home.
+                Vector3 p = heli.position;
+                float floor = GroundHeight(p) + minAltitude;
+                if (p.y < floor) goal.y = Mathf.Max(goal.y, floor);
+                Fly(goal, cruiseSpeed, dt, transform.eulerAngles.y);
+                if (Vector3.Distance(heli.position, goal) < 0.1f)
                 {
-                    rotorSpeed = 0f;
+                    SetLandingShot();
+                    SetPhase(Phase.Settle);
+                }
+                break;
+            }
+
+            case Phase.Settle:
+            {
+                // Down to a hover just over the bay, lined up with the rover.
+                Vector3 goal = BayWorld() + Vector3.up * SettleHeight;
+                Fly(goal, 1.2f, dt, transform.eulerAngles.y);
+                if (Vector3.Distance(heli.position, goal) < 0.02f) SetPhase(Phase.Stow);
+                break;
+            }
+
+            case Phase.Stow:
+                if (UpdateBayStow(phaseTime))
+                {
+                    Stow();
+                    ReleaseRoverAndCamera();
                     SetPhase(Phase.Docked);
-                    if (returningForBattery && interactor != null)
-                        interactor.ShowFeedback($"Helicopter docked. Solar charging: {Charge:0}%.");
+                    if (interactor != null)
+                        interactor.ShowFeedback(returningForBattery
+                            ? $"Helicopter stowed. Solar charging: {Charge:0}%."
+                            : $"Helicopter stowed. {SamplesFound} sample(s) and {TargetsFound - SamplesFound} site(s) marked.");
                     returningForBattery = false;
                 }
                 break;
         }
 
-        // Spin the coaxial rotors in opposite directions.
+        // Coaxial rotors turn in opposite directions.
         rotorAngle = Mathf.Repeat(rotorAngle + rotorSpeed * RotorDegreesPerSecond * dt, 360f);
         if (rotorUpper != null) rotorUpper.localRotation = Quaternion.Euler(0f, rotorAngle, 0f);
-        if (rotorLower != null) rotorLower.localRotation = Quaternion.Euler(0f, -rotorAngle * 0.97f + 90f, 0f);
+        if (rotorLower != null) rotorLower.localRotation = Quaternion.Euler(0f, 180f - rotorAngle, 0f);
+        smoke.Update(dt, cam);
         UpdateRotorSound();
     }
+
+    // ---- Launch bay ------------------------------------------------------------------------
+
+    private Vector3 BayWorld() => transform.TransformPoint(BayLocal);
+
+    /// <summary>
+    /// The launch, <paramref name="t"/> seconds in: the lid flips open, a puff of smoke and the
+    /// folded helicopter pops up out of the deck, unfolds in mid-air, dips, and the rotors catch it.
+    /// Returns true when it is hovering under its own power.
+    /// </summary>
+    private bool UpdateLaunch(float t)
+    {
+        Vector3 bay = BayWorld();
+        Vector3 up = transform.up;
+        float heading = transform.eulerAngles.y;
+        SetLid(Smooth(t, 0f, 0.35f) * (1f - Smooth(t, 1.0f, 1.4f)));
+        if (t < 0.35f)
+        {
+            heli.gameObject.SetActive(false);
+            return false;
+        }
+        if (!popped)
+        {
+            popped = true;
+            heli.gameObject.SetActive(true);
+            SetFold(1f);
+            smoke.Burst(bay, Vector3.up, 18, 1f);
+            RoverAudio.Play(Sfx.Thruster, 0.9f, 0.55f); // the gas charge
+            RoverAudio.Play(Sfx.Land, 0.45f);
+        }
+        // Thrown up fast, slowing at the top; falls back a little until the rotors bite.
+        float rise = 1f - Mathf.Pow(1f - Mathf.Clamp01((t - 0.35f) / 0.8f), 3f);
+        float dip = t > 1.15f ? -0.35f * Mathf.Sin(Mathf.Clamp01((t - 1.15f) / 0.9f) * Mathf.PI) : 0f;
+        Vector3 p = Vector3.Lerp(bay - up * 0.45f, bay + Vector3.up * PopHeight, rise) + Vector3.up * dip;
+        // A little tumble from the launch, steadied once the rotors are turning.
+        float wobble = 1f - Smooth(t, 0.9f, 1.9f);
+        Quaternion r = Quaternion.Euler(Mathf.Sin(t * 9f) * 12f * wobble, heading + 120f * rise * wobble, Mathf.Cos(t * 7f) * 12f * wobble);
+        heli.SetPositionAndRotation(p, r);
+        SetFold(1f - Smooth(t, 0.7f, 1.5f));
+        rotorSpeed = Smooth(t, 1.05f, 1.9f);
+        return t >= LaunchTime;
+    }
+
+    /// <summary>
+    /// Landing, <paramref name="t"/> seconds after reaching the hover over the bay: the lid opens,
+    /// it folds up, drops inside, and the lid closes. Returns true when done.
+    /// </summary>
+    private bool UpdateBayStow(float t)
+    {
+        Vector3 bay = BayWorld();
+        SetLid(Smooth(t, 0.1f, 0.4f) * (1f - Smooth(t, 1.0f, 1.4f)));
+        SetFold(Smooth(t, 0f, 0.5f));
+        rotorSpeed = 1f - Smooth(t, 0f, 0.6f);
+        float drop = Mathf.Clamp01((t - 0.45f) / 0.5f);
+        Vector3 p = Vector3.Lerp(bay + Vector3.up * SettleHeight, bay - transform.up * 0.5f, drop * drop);
+        heli.SetPositionAndRotation(p, Quaternion.Slerp(heli.rotation, Quaternion.Euler(0f, transform.eulerAngles.y, 0f), 0.2f));
+        if (t >= 0.95f && !droppedIn)
+        {
+            droppedIn = true;
+            heli.gameObject.SetActive(false);
+            smoke.Burst(bay, Vector3.up, 8, 0.5f);
+            RoverAudio.Play(Sfx.Land, 0.4f);
+        }
+        return t >= StowTime;
+    }
+
+    private void SetLid(float open)
+    {
+        if (bayLid != null) bayLid.localRotation = Quaternion.Euler(-115f * Mathf.Clamp01(open), 0f, 0f);
+    }
+
+    /// <summary>Folds (1) or unfolds (0) the legs and rotor blades.</summary>
+    private void SetFold(float folded)
+    {
+        folded = Mathf.Clamp01(folded);
+        // Legs swing up alongside the body.
+        for (int i = 0; i < legs.Count; i++)
+            legs[i].localRotation = legOpen[i] * Quaternion.Euler(-120f * folded, 0f, 0f);
+        // Upper blades fold up and lower blades fold down along the mast, like a closed umbrella.
+        for (int i = 0; i < blades.Count; i++)
+            blades[i].localRotation = bladeOpen[i] * Quaternion.Euler(0f, 0f, 82f * folded * bladeFoldSign[i]);
+    }
+
+    /// <summary>Folded away and hidden inside the rover, lid shut.</summary>
+    private void Stow()
+    {
+        if (heli == null) return;
+        heli.gameObject.SetActive(false);
+        heli.position = BayWorld();
+        heli.localScale = Vector3.one * ModelScale;
+        rotorSpeed = 0f;
+        SetFold(1f);
+        SetLid(0f);
+        popped = droppedIn = false;
+    }
+
+    private void SetLaunchShot()
+    {
+        // From the right-hand side, a little behind and above, looking up at the deck.
+        shotAnchor = transform.position + transform.right * 5.5f - transform.forward * 2.5f;
+        shotAnchor.y = GroundHeight(shotAnchor) + 2.6f;
+    }
+
+    private void SetLandingShot() => SetLaunchShot();
 
     private void TryLaunch()
     {
@@ -266,29 +407,54 @@ public sealed class MarsHelicopter : MonoBehaviour
             if (interactor != null) interactor.ShowFeedback(reason);
             return;
         }
-        RoverAudio.Play(Sfx.Click, 0.7f);
-        if (interactor != null) interactor.ShowFeedback("Scout helicopter launching. Thermal scan in progress.");
-        scanTime = 0f;
-        SetPhase(Phase.SpinUp);
+
+        if (interactor != null) interactor.ShowFeedback("Launching the scout helicopter.");
+        rover.CinematicHold = true; // the rover stays parked while the helicopter is out
+        TakeCamera();
+        SetLaunchShot();
+        popped = droppedIn = false;
+        SetPhase(Phase.Launch);
+    }
+
+    private void TakeCamera()
+    {
+        if (cameraRig != null) cameraRig.CinematicOverride = true;
+        cameraOwned = true;
+        rover.HideHud = true;
     }
 
     private void BeginReturn(bool lowBattery)
     {
-        if (phase == Phase.Scan) ExitScanView();
         if (lowBattery && !returningForBattery)
         {
             RoverAudio.Play(Sfx.WarningBeep, 0.8f);
-            if (interactor != null) interactor.ShowFeedback("Helicopter battery low. Returning to the rover.");
+            if (interactor != null) interactor.ShowFeedback("Helicopter battery low. Flying back to the rover.");
         }
+        else if (!lowBattery && interactor != null) interactor.ShowFeedback("Helicopter returning to the rover.");
         returningForBattery |= lowBattery;
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+        staticFlashUntil = Time.unscaledTime + StaticFlashTime;
+        droppedIn = false;
         SetPhase(Phase.Return);
+    }
+
+    private void ReleaseRoverAndCamera()
+    {
+        rover.CinematicHold = false;
+        if (cameraRig != null && cameraOwned) cameraRig.CinematicOverride = false;
+        if (cam != null) cam.fieldOfView = defaultFieldOfView;
+        cameraOwned = false;
+        rover.HideHud = false;
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
     }
 
     /// <summary>True once the battery holds only what the flight home needs (plus a margin).</summary>
     private bool NeedsToReturn()
     {
-        Vector3 above = DockWorld() + Vector3.up * LandHeight;
-        float seconds = Vector3.Distance(heli.position, above) / cruiseSpeed + LandHeight / LandSpeed + SpinTime * 0.5f;
+        Vector3 home = BayWorld() + Vector3.up * ReturnHeight;
+        float seconds = Vector3.Distance(heli.position, home) / cruiseSpeed + (ReturnHeight - SettleHeight) / 1.2f + StowTime;
         return Charge <= seconds * flightDrainPerSecond + reserveMargin;
     }
 
@@ -298,24 +464,225 @@ public sealed class MarsHelicopter : MonoBehaviour
         phaseTime = 0f;
     }
 
-    private void Fly(Vector3 goal, float speed, float dt)
+    private static float Smooth(float t, float from, float to) => Mathf.SmoothStep(0f, 1f, (t - from) / (to - from));
+
+    // ---- Emote 6: boomerang ----------------------------------------------------------------
+
+    // Timeline (seconds into the emote).
+    private const float BoomHover = LaunchTime + 1f, BoomWindup = BoomHover + 0.8f, BoomRelease = BoomWindup + 0.25f,
+        BoomCatch = BoomRelease + 4.6f, BoomRecoil = BoomCatch + 0.6f, BoomHome = BoomRecoil + 1.3f, BoomEnd = BoomHome + StowTime;
+    private const float HeldBelowTip = 0.8f; // the scoop grips the helicopter by the top of its mast
+
+    // Arm poses: (yaw, elevation, elbow bend, tool pitch).
+    private static readonly Vector4 HoldPose = new Vector4(0f, 70f, 70f, 90f);
+    private static readonly Vector4 WindupPose = new Vector4(-75f, 60f, 70f, 90f);
+    private static readonly Vector4 ThrowPose = new Vector4(55f, 50f, 55f, 90f);
+
+    private Vector3 releasePoint, boomRight, boomForward, boomLook, flyStart;
+    private float spinYaw;
+    private bool released, caught, homing;
+
+    private void TryBoomerang()
+    {
+        string reason = null;
+        if (Charge < 10f) reason = "The helicopter's battery is too low to play.";
+        else if (rover.SpeedKph > 1f) reason = "Stop the rover first.";
+        else if (rover.CinematicHold || rover.HoldPosition || (comms != null && comms.CutscenePlaying)) reason = "Not now.";
+        else if (arm == null || arm.IsBusy) reason = "Wait for the instrument arm to stow.";
+        else if (emotes != null && emotes.Playing) reason = "Finish the other emote first.";
+        if (reason != null)
+        {
+            RoverAudio.Play(Sfx.Error, 0.6f);
+            if (interactor != null) interactor.ShowFeedback(reason);
+            return;
+        }
+
+        rover.HoldPosition = true; // brakes on, and the other emotes stay locked out
+        TakeCamera();
+        released = caught = homing = false;
+        popped = droppedIn = false;
+        boomRight = Vector3.ProjectOnPlane(transform.right, Vector3.up).normalized;
+        boomForward = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+        // A wide shot from behind and to the left, to take in the whole loop out in front.
+        shotAnchor = transform.position - boomForward * 4f - boomRight * 6.5f;
+        shotAnchor.y = GroundHeight(shotAnchor) + 3.2f;
+        boomLook = transform.position + boomForward * 4f + boomRight * 1.5f + Vector3.up * 1.2f;
+        SetPhase(Phase.Boomerang);
+    }
+
+    private void UpdateBoomerang(float dt)
+    {
+        float t = phaseTime;
+        float yawNow = transform.eulerAngles.y;
+
+        if (t < LaunchTime)
+        {
+            // Out of the top with a puff, while the arm lifts up ready.
+            UpdateLaunch(t);
+            SetArm(HoldPose, Smooth(t, 0.4f, 1.8f));
+            return;
+        }
+        if (t < BoomHover)
+        {
+            // Fly over to the scoop and be grabbed by the mast.
+            SetArm(HoldPose, 1f);
+            if (flyStart == Vector3.zero) flyStart = heli.position;
+            Vector3 grab = arm.ToolTip.position - Vector3.up * HeldBelowTip * ModelScale;
+            heli.SetPositionAndRotation(Vector3.Lerp(flyStart, grab, Smooth(t, LaunchTime, BoomHover)),
+                Quaternion.Slerp(heli.rotation, Quaternion.Euler(0f, yawNow, 0f), 0.2f));
+            rotorSpeed = 1f;
+            return;
+        }
+        if (t < BoomRelease)
+        {
+            // Wind up to the left, then the throw across to the right.
+            if (t < BoomWindup) SetArm(Vector4.Lerp(HoldPose, WindupPose, Smooth(t, BoomHover, BoomWindup)), 1f);
+            else SetArm(Vector4.Lerp(WindupPose, ThrowPose, (t - BoomWindup) / (BoomRelease - BoomWindup)), 1f);
+            HoldInScoop(yawNow);
+            return;
+        }
+        if (t < BoomCatch)
+        {
+            if (!released)
+            {
+                released = true;
+                releasePoint = heli.position;
+                spinYaw = yawNow;
+                RoverAudio.Play(Sfx.Whoosh, 0.7f);
+            }
+            rotorSpeed = 1f;
+            // The arm follows through, then comes back to the catching pose.
+            SetArm(Vector4.Lerp(ThrowPose, HoldPose, Smooth(t, BoomRelease + 0.2f, BoomRelease + 1.2f)), 1f);
+
+            // A spinning loop out to the front right and back round, like a boomerang.
+            float u = Mathf.Clamp01((t - BoomRelease) / (BoomCatch - BoomRelease));
+            float s = u * u * (3f - 2f * u) * 0.25f + u * 0.75f; // a little slower at the ends
+            Vector3 centre = releasePoint + boomForward * 5f;
+            Vector3 p = centre + boomRight * Mathf.Sin(s * Mathf.PI * 2f) * 4.5f - boomForward * Mathf.Cos(s * Mathf.PI * 2f) * 5f;
+            p.y = releasePoint.y + Mathf.Sin(s * Mathf.PI) * 2.5f;
+            // Home in on the scoop for the catch.
+            Vector3 catchPoint = arm.ToolTip.position - Vector3.up * HeldBelowTip * ModelScale;
+            p = Vector3.Lerp(p, catchPoint, Mathf.SmoothStep(0f, 1f, (u - 0.85f) / 0.15f));
+            p.y = Mathf.Max(p.y, GroundHeight(p) + 0.3f);
+            spinYaw += 900f * dt * (1f - 0.6f * u);
+            heli.SetPositionAndRotation(p, Quaternion.AngleAxis(spinYaw, Vector3.up) * Quaternion.Euler(22f * (1f - u), 0f, 0f));
+            return;
+        }
+        if (!caught)
+        {
+            caught = true;
+            RoverAudio.Play(Sfx.Land, 0.5f);
+            RoverAudio.Play(Sfx.Found, 0.5f);
+            if (interactor != null) interactor.ShowFeedback("Caught it!");
+        }
+        if (t < BoomRecoil)
+        {
+            // The arm gives a little with the catch, and the spin settles.
+            Vector4 recoil = HoldPose + new Vector4(0f, -12f, 8f, 0f) * Mathf.Sin(Mathf.Clamp01((t - BoomCatch) / (BoomRecoil - BoomCatch)) * Mathf.PI);
+            SetArm(recoil, 1f);
+            HoldInScoop(Mathf.LerpAngle(spinYaw, yawNow, Smooth(t, BoomCatch, BoomRecoil)));
+            return;
+        }
+        if (t < BoomHome)
+        {
+            // Let go: it flies back over the bay while the arm folds away.
+            if (!homing) { homing = true; flyStart = heli.position; }
+            SetArm(HoldPose, 1f - Smooth(t, BoomRecoil, BoomHome));
+            Vector3 over = BayWorld() + Vector3.up * SettleHeight;
+            heli.SetPositionAndRotation(Vector3.Lerp(flyStart, over, Smooth(t, BoomRecoil, BoomHome)),
+                Quaternion.Slerp(heli.rotation, Quaternion.Euler(0f, yawNow, 0f), 0.15f));
+            return;
+        }
+        arm.ClearEmotePose();
+        if (UpdateBayStow(t - BoomHome))
+        {
+            Stow();
+            EndBoomerangHold();
+            ReleaseRoverAndCamera();
+            SetPhase(Phase.Docked);
+        }
+    }
+
+    private void SetArm(Vector4 pose, float weight) => arm.SetEmotePose(pose.x, pose.y, pose.z, pose.w, weight);
+
+    /// <summary>Hangs the helicopter from the scoop by the top of its mast.</summary>
+    private void HoldInScoop(float heading)
+    {
+        Vector3 tip = arm.ToolTip.position;
+        heli.SetPositionAndRotation(tip - Vector3.up * HeldBelowTip * ModelScale, Quaternion.Euler(0f, heading, 0f));
+    }
+
+    private void EndBoomerangHold()
+    {
+        rover.HoldPosition = false;
+        flyStart = Vector3.zero;
+        if (arm != null) arm.ClearEmotePose();
+    }
+
+    /// <summary>The player's flying: WASD move, Space / Ctrl climb and sink, right-drag or arrows turn.</summary>
+    private void Pilot(Keyboard keyboard, float dt)
+    {
+        Mouse mouse = Mouse.current;
+        Vector2 look = mouse != null && mouse.rightButton.isPressed ? mouse.delta.ReadValue() * lookSensitivity : Vector2.zero;
+        float scroll = mouse == null ? 0f : mouse.scroll.ReadValue().y;
+        Vector3 move = Vector3.zero;
+        float lift = 0f, turn = 0f;
+        if (keyboard != null)
+        {
+            if (keyboard.wKey.isPressed) move.z += 1f;
+            if (keyboard.sKey.isPressed) move.z -= 1f;
+            if (keyboard.dKey.isPressed) move.x += 1f;
+            if (keyboard.aKey.isPressed) move.x -= 1f;
+            if (keyboard.spaceKey.isPressed) lift += 1f;
+            if (keyboard.leftCtrlKey.isPressed || keyboard.cKey.isPressed) lift -= 1f;
+            if (keyboard.rightArrowKey.isPressed) turn += 1f;
+            if (keyboard.leftArrowKey.isPressed) turn -= 1f;
+            if (keyboard.upArrowKey.isPressed) cameraPitch -= 40f * dt;
+            if (keyboard.downArrowKey.isPressed) cameraPitch += 40f * dt;
+            if (keyboard.fKey.wasPressedThisFrame) { thermal = !thermal; RoverAudio.Play(Sfx.Click, 0.5f); }
+            if (keyboard.vKey.wasPressedThisFrame) { onboardView = !onboardView; RoverAudio.Play(Sfx.Click, 0.5f); }
+        }
+        if (mouse != null && mouse.rightButton.isPressed) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
+        else if (Cursor.lockState != CursorLockMode.None) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
+
+        yaw += look.x + turn * 70f * dt;
+        cameraPitch = Mathf.Clamp(cameraPitch - look.y - scroll * 0.02f, 0f, 85f);
+
+        Vector3 wish = Quaternion.Euler(0f, yaw, 0f) * Vector3.ClampMagnitude(move, 1f) * flySpeed + Vector3.up * lift * climbRate;
+        velocity = Vector3.MoveTowards(velocity, wish, 9f * dt);
+        Vector3 p = heli.position + velocity * dt;
+
+        // Stay inside the radio range of the rover, the survey area, and the safe altitude band.
+        Vector3 fromRover = p - transform.position;
+        fromRover.y = 0f;
+        if (fromRover.magnitude > radioRange)
+            p = new Vector3(transform.position.x, p.y, transform.position.z) + fromRover.normalized * radioRange;
+        p.x = Mathf.Clamp(p.x, -MapLimit, MapLimit);
+        p.z = Mathf.Clamp(p.z, -MapLimit, MapLimit);
+        float ground = GroundHeight(p);
+        p.y = Mathf.Clamp(p.y, ground + minAltitude, ground + maxAltitude);
+        heli.position = p;
+        Lean(velocity, yaw, dt);
+    }
+
+    /// <summary>Autopilot: fly straight towards a point, facing <paramref name="heading"/>.</summary>
+    private void Fly(Vector3 goal, float speed, float dt, float heading)
     {
         Vector3 before = heli.position;
         heli.position = Vector3.MoveTowards(before, goal, speed * dt);
-        // Lean into the direction of travel, like a real multirotor.
-        Vector3 v = (heli.position - before) / Mathf.Max(dt, 1e-4f);
+        Lean((heli.position - before) / Mathf.Max(dt, 1e-4f), heading, dt);
+    }
+
+
+    private void Lean(Vector3 v, float heading, float dt)
+    {
+        // Tilt into the direction of travel, like a real multirotor.
         Vector3 flat = new Vector3(v.x, 0f, v.z);
-        float yaw = heli.eulerAngles.y;
         Quaternion lean = flat.sqrMagnitude > 0.01f
             ? Quaternion.AngleAxis(Mathf.Clamp(flat.magnitude * 2.2f, 0f, 14f), Vector3.Cross(Vector3.up, flat.normalized))
             : Quaternion.identity;
-        Quaternion target = lean * Quaternion.Euler(0f, yaw, 0f);
-        heli.rotation = Quaternion.Slerp(heli.rotation, target, 1f - Mathf.Exp(-5f * dt));
+        heli.rotation = Quaternion.Slerp(heli.rotation, lean * Quaternion.Euler(0f, heading, 0f), 1f - Mathf.Exp(-5f * dt));
     }
-
-    private Vector3 DockWorld() => transform.TransformPoint(DockLocal);
-
-    private Vector3 HoverPoint() => new Vector3(scanCentre.x, GroundHeight(scanCentre) + scanAltitude, scanCentre.z);
 
     private static float GroundHeight(Vector3 p)
     {
@@ -323,73 +690,104 @@ public sealed class MarsHelicopter : MonoBehaviour
         return terrain == null ? p.y : terrain.SampleHeight(p) + terrain.transform.position.y;
     }
 
-    private void Dock()
-    {
-        if (heli == null) return;
-        heli.SetParent(transform, false);
-        heli.localPosition = DockLocal;
-        heli.localRotation = Quaternion.identity;
-        heli.localScale = Vector3.one * ModelScale / Mathf.Max(0.0001f, transform.lossyScale.x);
-    }
 
-    // ---- Thermal scan --------------------------------------------------------------------
-
-    private float SweepRadius(float time) => scanRadius * Mathf.SmoothStep(0f, 1f, time / scanSeconds);
-
-    private void EnterScanView()
-    {
-        SetPhase(Phase.Scan);
-        scanTime = 0f;
-        rover.CinematicHold = true; // hold the brakes while the operator watches the feed
-        if (cameraRig != null) cameraRig.CinematicOverride = true;
-        staticFlashUntil = Time.unscaledTime + StaticFlashTime;
-        RoverAudio.Play(Sfx.CameraStatic, 0.35f);
-    }
-
-    private void ExitScanView()
-    {
-        rover.CinematicHold = false;
-        if (cameraRig != null) cameraRig.CinematicOverride = false;
-        staticFlashUntil = Time.unscaledTime + StaticFlashTime;
-        scanEndTime = Time.time;
-    }
-
-    private void RevealTargets(float radius)
-    {
-        foreach (Target t in targets)
-        {
-            if (t.Revealed || t.Interactable == null || !t.Available) continue;
-            Vector3 d = t.Position - scanCentre;
-            float distance = new Vector2(d.x, d.z).magnitude;
-            if (distance > radius || distance > scanRadius) continue;
-            t.Revealed = true;
-            t.RevealedAt = Time.time;
-            RoverAudio.Play(Sfx.Found, t.IsSample ? 0.8f : 0.55f);
-        }
-    }
-
-    private void OnSweepComplete()
-    {
-        int found = 0, samples = 0;
-        foreach (Target t in targets)
-            if (t.Revealed && t.Available) { found++; if (t.IsSample) samples++; }
-        RoverAudio.Play(found > 0 ? Sfx.ScanComplete : Sfx.Click, 0.7f);
-        if (interactor != null)
-            interactor.ShowFeedback(found == 0
-                ? "Thermal scan complete. Nothing in range. Drive somewhere new and scan again."
-                : $"Thermal scan complete. {samples} sample(s) and {found - samples} science site(s) marked.");
-    }
+    // ---- Camera and spotting -------------------------------------------------------------
 
     private void LateUpdate()
     {
-        if (phase != Phase.Scan || cam == null || Time.timeScale == 0f) return;
-        // Look straight down from under the body. The top of the screen is the rover's heading.
-        Vector3 forward = Vector3.ProjectOnPlane(transform.forward, Vector3.up);
-        if (forward.sqrMagnitude < 0.01f) forward = Vector3.forward;
-        cam.transform.SetPositionAndRotation(heli.position - Vector3.up * 0.3f,
-            Quaternion.LookRotation(Vector3.down, forward.normalized));
-        float height = Mathf.Max(5f, heli.position.y - GroundHeight(scanCentre));
-        cam.fieldOfView = 2f * Mathf.Atan(scanRadius * 1.1f / height) * Mathf.Rad2Deg;
+        if (!cameraOwned || cam == null || Time.timeScale == 0f || heli == null) return;
+        if (comms != null && comms.CutscenePlaying) return;
+
+        Vector3 pos;
+        Quaternion rot;
+        float fov = defaultFieldOfView;
+        bool snap = false;
+        switch (phase)
+        {
+            case Phase.Pilot when onboardView:
+                // Gimballed nose camera: stays level whatever the airframe does.
+                rot = Quaternion.Euler(cameraPitch, yaw, 0f);
+                pos = heli.position + Vector3.up * 0.2f * ModelScale + Quaternion.Euler(0f, yaw, 0f) * Vector3.forward * 0.36f;
+                fov = 70f;
+                snap = phaseTime > 0.6f;
+                break;
+            case Phase.Pilot:
+            case Phase.Return:
+            case Phase.Climb:
+            {
+                // Chase view behind and above the helicopter.
+                float heading = phase == Phase.Pilot ? yaw : heli.eulerAngles.y;
+                float pitch = phase == Phase.Pilot ? Mathf.Clamp(cameraPitch * 0.6f, 8f, 50f) : 18f;
+                rot = Quaternion.Euler(pitch, heading, 0f);
+                pos = heli.position + Vector3.up * 0.4f - rot * Vector3.forward * 3.6f;
+                pos.y = Mathf.Max(pos.y, GroundHeight(pos) + 0.6f);
+                break;
+            }
+            case Phase.Boomerang:
+                // Wide shot of the whole throw, leaning towards the helicopter as it flies.
+                pos = shotAnchor;
+                rot = Quaternion.LookRotation(Vector3.Lerp(boomLook, heli.position, 0.4f) - pos, Vector3.up);
+                fov = 60f;
+                break;
+            default:
+            {
+                // A camera fixed beside the rover, looking at the deck and the helicopter over it.
+                pos = shotAnchor;
+                Vector3 focus = heli.gameObject.activeSelf ? Vector3.Lerp(heli.position + Vector3.up * 0.35f, BayWorld(), 0.35f) : BayWorld() + Vector3.up * 0.6f;
+                rot = Quaternion.LookRotation(focus - pos, Vector3.up);
+                fov = 50f;
+                break;
+            }
+        }
+
+        Transform c = cam.transform;
+        if (snap) c.SetPositionAndRotation(pos, rot);
+        else
+        {
+            float k = 1f - Mathf.Exp(-5f * Time.deltaTime);
+            c.SetPositionAndRotation(Vector3.Lerp(c.position, pos, k), Quaternion.Slerp(c.rotation, rot, k));
+        }
+        cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, fov, 1f - Mathf.Exp(-6f * Time.deltaTime));
+    }
+
+    /// <summary>
+    /// A target is locked (marked) once it has stayed in the camera's view, in thermal mode,
+    /// within range and with a clear line of sight, for <see cref="lockSeconds"/>.
+    /// </summary>
+    private void UpdateDetection(float dt)
+    {
+        if (cam == null) return;
+        Vector3 eye = cam.transform.position;
+        foreach (Target t in targets)
+        {
+            t.InView = false;
+            if (!t.Available) { t.Lock = 0f; continue; }
+            Vector3 aim = t.AimPoint;
+            float distance = Vector3.Distance(eye, aim);
+            Vector3 vp = cam.WorldToViewportPoint(aim);
+            bool framed = vp.z > 0f && vp.x > 0.04f && vp.x < 0.96f && vp.y > 0.04f && vp.y < 0.96f;
+            t.InView = thermal && framed && distance <= detectionRange * 1.6f && ClearView(eye, aim, t);
+            if (t.Revealed) continue;
+            // Lock only on what you are actually looking at: near the middle of the frame.
+            bool centred = Mathf.Abs(vp.x - 0.5f) < 0.3f && Mathf.Abs(vp.y - 0.5f) < 0.3f;
+            bool locking = t.InView && centred && distance <= detectionRange;
+            t.Lock = locking ? t.Lock + dt : Mathf.Max(0f, t.Lock - dt * 2f);
+            if (t.Lock >= lockSeconds)
+            {
+                t.Revealed = true;
+                RoverAudio.Play(Sfx.Found, t.IsSample ? 0.85f : 0.6f);
+                if (interactor != null) interactor.ShowFeedback($"Heat signature locked: {t.Name}. Marked for the rover.");
+            }
+        }
+    }
+
+    private bool ClearView(Vector3 eye, Vector3 aim, Target t)
+    {
+        if (!Physics.Linecast(eye, aim, out RaycastHit hit, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            return true;
+        Transform h = hit.transform;
+        return h.IsChildOf(t.Interactable.transform) || h == transform || h.IsChildOf(transform)
+            || (hit.collider.attachedRigidbody != null && !hit.collider.attachedRigidbody.isKinematic);
     }
 
     private void UpdateRotorSound()
@@ -400,14 +798,18 @@ public sealed class MarsHelicopter : MonoBehaviour
             return;
         }
         float near = 1f;
-        if (phase != Phase.Scan && cam != null)
+        if (!(phase == Phase.Pilot && onboardView) && cam != null)
             near = Mathf.Lerp(1f, 0.25f, Mathf.InverseLerp(4f, 40f, Vector3.Distance(cam.transform.position, heli.position)));
-        RoverAudio.SetLoop(Loop.Rotor, rotorSpeed * 0.55f * near, 0.6f + 0.45f * rotorSpeed);
+        RoverAudio.SetLoop(Loop.Rotor, rotorSpeed * 0.5f * near, 0.6f + 0.45f * rotorSpeed);
     }
+
 
     // ---- Model ---------------------------------------------------------------------------
 
-    /// <summary>A small coaxial Mars helicopter: boxy body on four legs, two rotors, solar panel on top.</summary>
+    /// <summary>
+    /// A small coaxial Mars helicopter: boxy body, mast, solar panel on top, with folding parts:
+    /// four legs that swing up alongside the body and rotor blades that fold along the mast.
+    /// </summary>
     private void BuildHelicopter()
     {
         Material[] rp = rover.Palette;
@@ -420,50 +822,206 @@ public sealed class MarsHelicopter : MonoBehaviour
         heli = new GameObject("Scout Helicopter").transform;
 
         var body = new ProceduralMeshKit(materials.Length);
-        // Insulated fuselage with a dark avionics band and a downward camera.
+        // Insulated fuselage with a dark avionics band and a forward-looking camera.
         body.Box(RoverLook.Gold, Matrix4x4.TRS(new Vector3(0f, 0.3f, 0f), Quaternion.identity, new Vector3(0.2f, 0.15f, 0.18f)));
         body.Box(RoverLook.Body, Matrix4x4.TRS(new Vector3(0f, 0.385f, 0f), Quaternion.identity, new Vector3(0.21f, 0.025f, 0.19f)));
         body.Box(RoverLook.Dark, Matrix4x4.TRS(new Vector3(0f, 0.22f, 0f), Quaternion.identity, new Vector3(0.21f, 0.02f, 0.19f)));
-        body.Box(RoverLook.Lens, Matrix4x4.TRS(new Vector3(0f, 0.215f, 0.05f), Quaternion.identity, new Vector3(0.04f, 0.02f, 0.04f)));
-        // Four splayed legs with round feet.
-        for (int i = 0; i < 4; i++)
-        {
-            Quaternion around = Quaternion.Euler(0f, 45f + i * 90f, 0f);
-            Vector3 hip = around * new Vector3(0f, 0.24f, 0.1f);
-            Vector3 foot = around * new Vector3(0f, 0.015f, 0.3f);
-            body.Tube(RoverLook.Metal, m, hip, foot, 0.007f, 6);
-            body.Cylinder(RoverLook.Dark, Matrix4x4.TRS(foot, Quaternion.identity, new Vector3(0.05f, 0.012f, 0.05f)), 10);
-        }
+        body.Box(RoverLook.Lens, Matrix4x4.TRS(new Vector3(0f, 0.25f, 0.095f), Quaternion.identity, new Vector3(0.05f, 0.04f, 0.02f)));
         // Mast through both rotor hubs to the solar panel.
         body.Tube(RoverLook.Metal, m, new Vector3(0f, 0.39f, 0f), new Vector3(0f, 0.8f, 0f), 0.012f, 8);
         body.Cylinder(RoverLook.Dark, Matrix4x4.TRS(new Vector3(0f, 0.5f, 0f), Quaternion.identity, new Vector3(0.07f, 0.05f, 0.07f)), 12);
         body.Box(RoverLook.Metal, Matrix4x4.TRS(new Vector3(0f, 0.805f, 0f), Quaternion.identity, new Vector3(0.36f, 0.01f, 0.2f)));
         body.Box(Solar, Matrix4x4.TRS(new Vector3(0f, 0.813f, 0f), Quaternion.identity, new Vector3(0.34f, 0.008f, 0.18f)));
+        // Leg hinges under the body.
+        for (int i = 0; i < 4; i++)
+        {
+            Quaternion around = Quaternion.Euler(0f, 45f + i * 90f, 0f);
+            body.Box(RoverLook.Dark, Matrix4x4.TRS(around * new Vector3(0f, 0.24f, 0.1f), around, new Vector3(0.03f, 0.03f, 0.03f)));
+        }
         body.ToGameObject("Fuselage", heli, materials);
 
-        rotorLower = BuildRotor("Lower Rotor", 0.56f, materials);
-        rotorUpper = BuildRotor("Upper Rotor", 0.7f, materials);
+        // Folding legs: each on a hinge at the body, pointing down and out to a round foot.
+        for (int i = 0; i < 4; i++)
+        {
+            Quaternion around = Quaternion.Euler(0f, 45f + i * 90f, 0f);
+            var hinge = new GameObject("Leg " + i).transform;
+            hinge.SetParent(heli, false);
+            hinge.localPosition = around * new Vector3(0f, 0.24f, 0.1f);
+            hinge.localRotation = around;
+            var leg = new ProceduralMeshKit(materials.Length);
+            Vector3 foot = new Vector3(0f, -0.225f, 0.2f);
+            leg.Tube(RoverLook.Metal, m, Vector3.zero, foot, 0.007f, 6);
+            leg.Cylinder(RoverLook.Dark, Matrix4x4.TRS(foot, Quaternion.identity, new Vector3(0.05f, 0.012f, 0.05f)), 10);
+            leg.ToGameObject("Leg Mesh", hinge, materials);
+            legs.Add(hinge);
+            legOpen.Add(around);
+        }
 
-        // Thermal-camera markers are drawn on screen, not in the world: no colliders anywhere.
-        Dock();
+        rotorLower = BuildRotor("Lower Rotor", 0.56f, materials, -1f);
+        rotorUpper = BuildRotor("Upper Rotor", 0.7f, materials, 1f);
+        // Markers are drawn on screen, not in the world: no colliders anywhere.
     }
 
-    private Transform BuildRotor(string name, float height, Material[] materials)
+    /// <summary>A rotor hub with two blades, each on its own fold hinge (upper rotor folds up, lower down).</summary>
+    private Transform BuildRotor(string name, float height, Material[] materials, float foldDirection)
     {
         var rotor = new GameObject(name).transform;
         rotor.SetParent(heli, false);
         rotor.localPosition = new Vector3(0f, height, 0f);
-        var kit = new ProceduralMeshKit(materials.Length);
-        kit.Cylinder(RoverLook.Metal, Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(0.05f, 0.03f, 0.05f)), 12);
-        for (int side = -1; side <= 1; side += 2)
+        var hub = new ProceduralMeshKit(materials.Length);
+        hub.Cylinder(RoverLook.Metal, Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(0.05f, 0.03f, 0.05f)), 12);
+        hub.ToGameObject(name + " Hub", rotor, materials);
+        for (int side = 0; side < 2; side++)
         {
-            // Slightly twisted blade, wide near the root and tapered at the tip.
-            Quaternion twist = Quaternion.Euler(0f, 0f, side * 6f);
-            kit.Box(RoverLook.Dark, Matrix4x4.TRS(new Vector3(side * 0.2f, 0f, 0f), twist, new Vector3(0.34f, 0.006f, 0.075f)));
-            kit.Box(RoverLook.Dark, Matrix4x4.TRS(new Vector3(side * 0.5f, 0f, 0f), twist, new Vector3(0.26f, 0.005f, 0.05f)));
+            // Each blade is built along +x from its hinge; the second hinge is turned half a turn.
+            Quaternion open = Quaternion.Euler(0f, side * 180f, 0f);
+            var hinge = new GameObject("Blade Hinge").transform;
+            hinge.SetParent(rotor, false);
+            hinge.localPosition = Vector3.zero;
+            hinge.localRotation = open;
+            var blade = new ProceduralMeshKit(materials.Length);
+            // Slightly twisted, wide near the root and tapered at the tip.
+            Quaternion twist = Quaternion.Euler(6f, 0f, 0f);
+            blade.Box(RoverLook.Dark, Matrix4x4.TRS(new Vector3(0.2f, 0f, 0f), twist, new Vector3(0.34f, 0.006f, 0.075f)));
+            blade.Box(RoverLook.Dark, Matrix4x4.TRS(new Vector3(0.5f, 0f, 0f), twist, new Vector3(0.26f, 0.005f, 0.05f)));
+            blade.ToGameObject("Blade", hinge, materials);
+            blades.Add(hinge);
+            bladeOpen.Add(open);
+            bladeFoldSign.Add(foldDirection);
         }
-        kit.ToGameObject(name + " Mesh", rotor, materials);
         return rotor;
+    }
+
+    /// <summary>The launch bay in the rear deck: a dark well with a lid hinged along its back edge.</summary>
+    private void BuildBay()
+    {
+        Material[] rp = rover.Palette;
+        Transform old = transform.Find("Helicopter Bay");
+        if (old != null) Destroy(old.gameObject);
+        var bay = new GameObject("Helicopter Bay").transform;
+        bay.SetParent(transform, false);
+        bay.localPosition = BayLocal;
+
+        var frame = new ProceduralMeshKit(RoverLook.SlotCount);
+        frame.Box(RoverLook.Dark, Matrix4x4.TRS(new Vector3(0f, 0.012f, 0.26f), Quaternion.identity, new Vector3(0.56f, 0.025f, 0.04f)));
+        frame.Box(RoverLook.Dark, Matrix4x4.TRS(new Vector3(0f, 0.012f, -0.26f), Quaternion.identity, new Vector3(0.56f, 0.025f, 0.04f)));
+        frame.Box(RoverLook.Dark, Matrix4x4.TRS(new Vector3(0.26f, 0.012f, 0f), Quaternion.identity, new Vector3(0.04f, 0.025f, 0.56f)));
+        frame.Box(RoverLook.Dark, Matrix4x4.TRS(new Vector3(-0.26f, 0.012f, 0f), Quaternion.identity, new Vector3(0.04f, 0.025f, 0.56f)));
+        frame.Box(RoverLook.Lens, Matrix4x4.TRS(new Vector3(0f, 0.004f, 0f), Quaternion.identity, new Vector3(0.48f, 0.004f, 0.48f)));
+        frame.ToGameObject("Bay Frame", bay, rp);
+
+        bayLid = new GameObject("Bay Lid").transform;
+        bayLid.SetParent(bay, false);
+        bayLid.localPosition = new Vector3(0f, 0.03f, -0.25f); // hinge along the back edge
+        var lid = new ProceduralMeshKit(RoverLook.SlotCount);
+        lid.Box(RoverLook.Body, Matrix4x4.TRS(new Vector3(0f, 0f, 0.25f), Quaternion.identity, new Vector3(0.5f, 0.02f, 0.5f)));
+        lid.Box(RoverLook.Gold, Matrix4x4.TRS(new Vector3(0f, 0.012f, 0.25f), Quaternion.identity, new Vector3(0.3f, 0.006f, 0.3f)));
+        lid.Tube(RoverLook.Metal, Matrix4x4.identity, new Vector3(-0.24f, 0f, 0f), new Vector3(0.24f, 0f, 0f), 0.014f, 8);
+        lid.ToGameObject("Lid", bayLid, rp);
+    }
+
+    /// <summary>
+    /// Soft puffs of dust-coloured smoke: camera-facing quads that billow outwards, grow and fade.
+    /// </summary>
+    private sealed class SmokePuffs
+    {
+        private readonly Transform[] quads;
+        private readonly Vector3[] velocity;
+        private readonly float[] age, life, size;
+        private readonly MeshRenderer[] renderers;
+        private readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
+        private readonly Transform root;
+        private static readonly Color Colour = new Color(0.86f, 0.78f, 0.7f);
+
+        public SmokePuffs(int count)
+        {
+            root = new GameObject("Helicopter Launch Smoke").transform;
+            Shader shader = Shader.Find("Sprites/Default");
+            var material = new Material(shader) { name = "Smoke Puff", mainTexture = SoftDisc() };
+            quads = new Transform[count];
+            renderers = new MeshRenderer[count];
+            velocity = new Vector3[count];
+            age = new float[count];
+            life = new float[count];
+            size = new float[count];
+            for (int i = 0; i < count; i++)
+            {
+                GameObject q = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                UnityEngine.Object.Destroy(q.GetComponent<Collider>());
+                q.transform.SetParent(root, false);
+                renderers[i] = q.GetComponent<MeshRenderer>();
+                renderers[i].sharedMaterial = material;
+                renderers[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderers[i].receiveShadows = false;
+                q.SetActive(false);
+                quads[i] = q.transform;
+                life[i] = -1f;
+            }
+        }
+
+        public void Burst(Vector3 origin, Vector3 up, int count, float strength)
+        {
+            for (int n = 0, i = 0; n < count && i < quads.Length; i++)
+            {
+                if (life[i] > 0f) continue;
+                n++;
+                Vector2 flat = Random.insideUnitCircle;
+                velocity[i] = (up * Random.Range(0.6f, 2.2f) + new Vector3(flat.x, 0f, flat.y) * Random.Range(0.8f, 2.2f)) * strength;
+                age[i] = 0f;
+                life[i] = Random.Range(1.1f, 1.8f);
+                size[i] = Random.Range(0.25f, 0.45f) * (0.6f + 0.4f * strength);
+                quads[i].position = origin + new Vector3(flat.x, 0f, flat.y) * 0.15f;
+                quads[i].gameObject.SetActive(true);
+            }
+        }
+
+        public void Update(float dt, Camera camera)
+        {
+            for (int i = 0; i < quads.Length; i++)
+            {
+                if (life[i] <= 0f) continue;
+                age[i] += dt;
+                float u = age[i] / life[i];
+                if (u >= 1f)
+                {
+                    life[i] = -1f;
+                    quads[i].gameObject.SetActive(false);
+                    continue;
+                }
+                velocity[i] *= Mathf.Exp(-2.2f * dt); // thin air still slows the puff down
+                velocity[i] += Vector3.up * 0.15f * dt;
+                quads[i].position += velocity[i] * dt;
+                float s = size[i] * (1f + u * 2.8f);
+                quads[i].localScale = Vector3.one * s;
+                if (camera != null) quads[i].rotation = Quaternion.LookRotation(quads[i].position - camera.transform.position, camera.transform.up);
+                Color c = Colour;
+                c.a = 0.75f * (1f - u) * Mathf.Clamp01(u * 8f);
+                block.SetColor("_Color", c);
+                renderers[i].SetPropertyBlock(block);
+            }
+        }
+
+        public void Destroy()
+        {
+            if (root != null) UnityEngine.Object.Destroy(root.gameObject);
+        }
+
+        private static Texture2D SoftDisc()
+        {
+            const int n = 64;
+            var t = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, name = "Smoke Disc" };
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), Vector2.one * n * 0.5f) / (n * 0.5f);
+                    // Lumpy edge so puffs don't look like perfect circles.
+                    float lump = Mathf.PerlinNoise(x * 0.15f, y * 0.15f) * 0.35f;
+                    float a = Mathf.Clamp01(1f - d - lump * d);
+                    t.SetPixel(x, y, new Color(1f, 1f, 1f, a * a));
+                }
+            t.Apply();
+            return t;
+        }
     }
 
     // ---- HUD -----------------------------------------------------------------------------
@@ -471,15 +1029,19 @@ public sealed class MarsHelicopter : MonoBehaviour
     private void OnGUI()
     {
         if (Time.timeScale == 0f || mission == null || !mission.IsMissionStarted) return;
+        if (mission.State == MissionState.Completed || mission.Transmitting) return;
+        if (comms != null && comms.CutscenePlaying) return;
         EnsureStyles();
-        if (phase == Phase.Scan) DrawThermalView();
-        else if (cameraRig == null || !cameraRig.CinematicOverride) DrawTargetMarkers();
+        bool roverCamera = cameraRig == null || !cameraRig.CinematicOverride;
+
+        if (phase == Phase.Pilot) DrawPilotView();
+        else if (roverCamera) DrawTargetMarkers();
+        else if (phase != Phase.Docked) DrawDeployBanner();
 
         if (Time.unscaledTime < staticFlashUntil)
             CommsRangeMonitor.DrawStatic((staticFlashUntil - Time.unscaledTime) / StaticFlashTime);
 
-        if (mission.State != MissionState.Completed && phase != Phase.Scan
-            && (cameraRig == null || !cameraRig.CinematicOverride)) DrawStatusPanel();
+        if (mission.State != MissionState.Completed && roverCamera) DrawStatusPanel();
     }
 
     private void DrawStatusPanel()
@@ -495,20 +1057,21 @@ public sealed class MarsHelicopter : MonoBehaviour
 
     private string StatusText() => phase switch
     {
-        Phase.Docked when Charge >= 99.95f => "Docked on the rover · battery full",
-        Phase.Docked => $"Docked · solar charging +{solarChargePerSecond:0.0}%/s",
-        Phase.SpinUp => "Spinning up the rotors",
-        Phase.Climb => "Climbing to survey altitude",
-        Phase.Scan => "Thermal survey in progress",
-        Phase.Return => returningForBattery ? "Low battery · returning to the rover" : "Returning to the rover",
-        Phase.Land => "Landing on the deck",
-        _ => "Rotors spinning down"
+        Phase.Docked when Charge >= 99.95f => "In the launch bay · battery full",
+        Phase.Docked => $"In the launch bay · charging +{solarChargePerSecond:0.0}%/s",
+        Phase.Launch => "Launching from the deck",
+        Phase.Climb => "Taking off",
+        Phase.Pilot => "In flight",
+        Phase.Return => returningForBattery ? "Low battery · flying back" : "Flying back to the rover",
+        Phase.Stow => "Folding up and dropping into the bay",
+        Phase.Boomerang => "Boomerang!",
+        _ => "Lining up over the launch bay"
     };
 
     private string HintText()
     {
-        if (phase != Phase.Docked) return phase == Phase.Climb ? "H  Recall helicopter" : $"Targets marked: {SamplesFound} samples, {TargetsFound - SamplesFound} sites";
-        if (Charge >= minLaunchCharge) return "H  Launch thermal scan (rover stopped)";
+        if (phase != Phase.Docked) return $"Targets marked: {SamplesFound} samples, {TargetsFound - SamplesFound} sites";
+        if (Charge >= minLaunchCharge) return "H  Launch and fly the helicopter (rover stopped)";
         float seconds = (minLaunchCharge - Charge) / Mathf.Max(0.01f, solarChargePerSecond);
         return $"Ready to fly in {seconds:0}s (needs {minLaunchCharge:0}%)";
     }
@@ -519,76 +1082,105 @@ public sealed class MarsHelicopter : MonoBehaviour
         float f = Charge / 100f;
         Color c = f < minLaunchCharge / 100f ? new Color(0.95f, 0.3f, 0.2f) : f < 0.6f ? new Color(0.95f, 0.75f, 0.2f) : new Color(0.35f, 0.9f, 0.45f);
         Fill(new Rect(r.x + 2f, r.y + 2f, (r.width - 4f) * f, r.height - 4f), c);
-        // Launch threshold tick.
         Fill(new Rect(r.x + 2f + (r.width - 4f) * minLaunchCharge / 100f, r.y, 1f, r.height), new Color(1f, 1f, 1f, 0.7f));
         GUI.Label(new Rect(r.x + 6f, r.y - 3f, r.width, r.height + 6f), $"Solar battery {Charge:0}%", textStyle);
     }
 
-    /// <summary>The helicopter's downward thermal feed: cold ground, hot targets, a spreading sweep ring.</summary>
-    private void DrawThermalView()
+    private void DrawDeployBanner()
+    {
+        Rect r = new Rect(16f, 16f, 420f, 60f);
+        Fill(r, new Color(0f, 0f, 0f, 0.5f));
+        GUI.Label(new Rect(28f, 22f, 400f, 26f), "SCOUT HELICOPTER", titleStyle);
+        GUI.Label(new Rect(28f, 48f, 400f, 22f), StatusText(), textStyle);
+    }
+
+    /// <summary>The helicopter's camera feed while you fly it: thermal palette, reticle and lock-ons.</summary>
+    private void DrawPilotView()
     {
         if (cam == null) return;
         float w = Screen.width, h = Screen.height;
-        // Cold ground: wash the camera image deep blue-violet, with faint scan lines.
-        Fill(new Rect(0f, 0f, w, h), new Color(0.05f, 0.02f, 0.3f, 0.62f));
-        for (float y = (Time.time * 40f) % 4f; y < h; y += 4f)
-            Fill(new Rect(0f, y, w, 1f), new Color(0.4f, 0.6f, 1f, 0.035f));
-
-        float sweep = SweepRadius(scanTime);
-        float groundY = GroundHeight(scanCentre);
-        DrawGroundCircle(scanRadius, groundY, new Color(0.6f, 0.8f, 1f, 0.35f), 96, 2f);
-        if (scanTime < scanSeconds) DrawGroundCircle(sweep, groundY, new Color(0.6f, 1f, 1f, 0.9f), 128, 3f);
-
-        // The rover's radioisotope generator runs hot, so the rover itself glows.
-        DrawHeatBlob(transform.position - transform.forward * 1.6f, 1.8f, 0.75f, "ROVER (RTG)");
-        foreach (Target t in targets)
+        if (thermal)
         {
-            if (!t.Revealed || !t.Available) continue;
-            float age = Mathf.Clamp01((Time.time - t.RevealedAt) / 0.6f);
-            float pulse = 0.85f + 0.15f * Mathf.Sin(Time.time * 5f);
-            DrawHeatBlob(t.Position, (t.IsSample ? 2.6f : 3.4f) * (0.4f + 0.6f * age), pulse, t.IsSample ? "SAMPLE" : "SCIENCE SITE");
+            // Cold ground: wash the image deep blue-violet, with faint scan lines.
+            Fill(new Rect(0f, 0f, w, h), new Color(0.05f, 0.02f, 0.3f, 0.55f));
+            for (float y = (Time.time * 40f) % 4f; y < h; y += 4f)
+                Fill(new Rect(0f, y, w, 1f), new Color(0.4f, 0.6f, 1f, 0.035f));
+            // The rover's radioisotope generator runs hot, so the rover itself glows.
+            DrawHeatBlob(transform.position - transform.forward * 1.9f + Vector3.up * 1.2f, 0.5f, 0.7f, "ROVER (RTG)", null, 60f);
+            foreach (Target t in targets)
+            {
+                if (!t.InView) continue;
+                float pulse = 0.8f + 0.2f * Mathf.Sin(Time.time * 5f);
+                float distance = Vector3.Distance(cam.transform.position, t.AimPoint);
+                string label = t.Revealed ? $"{t.Name} · MARKED"
+                    : t.Lock > 0f ? $"LOCKING {Mathf.Clamp01(t.Lock / lockSeconds) * 100f:0}%"
+                    : distance > detectionRange ? $"HEAT SIGNATURE {distance:0} m · FLY CLOSER"
+                    : "HEAT SIGNATURE · CENTRE IT TO LOCK";
+                // Faint until close enough to lock.
+                float strength = pulse * Mathf.Lerp(1f, 0.45f, Mathf.InverseLerp(detectionRange, detectionRange * 1.6f, distance));
+                DrawHeatBlob(t.AimPoint, t.IsSample ? 1.4f : 2.6f, strength, label, t.Revealed || t.Lock <= 0f ? null : (float?)(t.Lock / lockSeconds));
+            }
         }
+
+        // Centre reticle.
+        Color reticle = new Color(0.7f, 0.95f, 1f, 0.8f);
+        Fill(new Rect(w * 0.5f - 18f, h * 0.5f, 12f, 1f), reticle);
+        Fill(new Rect(w * 0.5f + 6f, h * 0.5f, 12f, 1f), reticle);
+        Fill(new Rect(w * 0.5f, h * 0.5f - 18f, 1f, 12f), reticle);
+        Fill(new Rect(w * 0.5f, h * 0.5f + 6f, 1f, 12f), reticle);
 
         // Readouts.
-        float altitude = heli.position.y - groundY;
-        Rect panel = new Rect(16f, 16f, 380f, 112f);
+        float altitude = heli.position.y - GroundHeight(heli.position);
+        Vector3 off = heli.position - transform.position; off.y = 0f;
+        float range = off.magnitude;
+        Rect panel = new Rect(16f, 16f, 400f, 116f);
         Fill(panel, new Color(0f, 0f, 0.08f, 0.55f));
-        GUI.Label(new Rect(28f, 22f, 360f, 28f), "SCOUT · THERMAL SURVEY", titleStyle);
-        GUI.Label(new Rect(28f, 50f, 360f, 22f), $"ALT {altitude:0} m   ·   RANGE {scanRadius:0} m   ·   SWEEP {Mathf.Clamp01(scanTime / scanSeconds) * 100f:0}%", textStyle);
-        GUI.Label(new Rect(28f, 70f, 360f, 22f), $"Heat signatures: {SamplesFound} samples, {TargetsFound - SamplesFound} science sites", textStyle);
-        DrawBattery(new Rect(28f, 96f, 356f, 16f));
+        GUI.Label(new Rect(28f, 22f, 380f, 28f), thermal ? "SCOUT · THERMAL CAMERA" : "SCOUT · VISUAL CAMERA", titleStyle);
+        GUI.Label(new Rect(28f, 50f, 380f, 22f), $"ALT {altitude:0} m   ·   {range:0} m FROM ROVER   ·   TILT {cameraPitch:0}°", textStyle);
+        GUI.Label(new Rect(28f, 70f, 380f, 22f), $"Marked: {SamplesFound} samples, {TargetsFound - SamplesFound} science sites", textStyle);
+        DrawBattery(new Rect(28f, 98f, 376f, 16f));
 
-        // Colour scale.
-        Rect bar = new Rect(w * 0.5f - 160f, h - 46f, 320f, 12f);
-        GUI.DrawTexture(bar, legend);
-        GUI.Label(new Rect(bar.x - 50f, bar.y - 5f, 46f, 22f), "COLD", textStyle);
-        GUI.Label(new Rect(bar.xMax + 8f, bar.y - 5f, 46f, 22f), "HOT", textStyle);
-        GUI.Label(new Rect(w * 0.5f - 160f, h - 28f, 320f, 22f), "H  End scan and recall the helicopter", labelStyle);
-    }
+        if (!thermal)
+            GUI.Label(new Rect(0f, h * 0.5f + 40f, w, 24f), "Thermal camera off. Press F to see heat signatures.", labelStyle);
+        if (range > radioRange * 0.85f)
+            GUI.Label(new Rect(0f, 150f, w, 30f), "RADIO RANGE LIMIT", warnStyle);
 
-    private void DrawGroundCircle(float radius, float y, Color color, int points, float size)
-    {
-        for (int i = 0; i < points; i++)
+        if (thermal)
         {
-            float a = i * Mathf.PI * 2f / points;
-            Vector3 p = new Vector3(scanCentre.x + Mathf.Cos(a) * radius, y, scanCentre.z + Mathf.Sin(a) * radius);
-            if (!ToGui(p, out Vector2 g)) continue;
-            Fill(new Rect(g.x - size * 0.5f, g.y - size * 0.5f, size, size), color);
+            Rect bar = new Rect(w * 0.5f - 160f, h - 64f, 320f, 10f);
+            GUI.DrawTexture(bar, legend);
+            GUI.Label(new Rect(bar.x - 50f, bar.y - 6f, 46f, 22f), "COLD", textStyle);
+            GUI.Label(new Rect(bar.xMax + 8f, bar.y - 6f, 46f, 22f), "HOT", textStyle);
         }
+        GUI.Label(new Rect(0f, h - 44f, w, 22f),
+            "W/A/S/D Fly   Space/Ctrl Up/Down   Right-drag or Arrows Turn & tilt   F Thermal   V Camera   H Return", labelStyle);
     }
 
-    private void DrawHeatBlob(Vector3 world, float metres, float intensity, string label)
+    private void DrawHeatBlob(Vector3 world, float metres, float intensity, string label, float? lockProgress, float maxRadius = 110f)
     {
         if (!ToGui(world, out Vector2 centre)) return;
         if (!ToGui(world + cam.transform.right * metres, out Vector2 edge)) return;
-        float r = Mathf.Max(10f, Vector2.Distance(centre, edge));
+        float r = Mathf.Clamp(Vector2.Distance(centre, edge), 12f, maxRadius);
         GUI.color = new Color(1f, 1f, 1f, intensity);
         GUI.DrawTexture(new Rect(centre.x - r, centre.y - r, r * 2f, r * 2f), heat);
         GUI.color = Color.white;
-        GUI.Label(new Rect(centre.x - 80f, centre.y + r * 0.55f, 160f, 22f), label, labelStyle);
+        if (lockProgress.HasValue)
+        {
+            // Corner brackets close in as the lock completes.
+            float s = Mathf.Lerp(r * 1.8f, r * 0.9f, Mathf.Clamp01(lockProgress.Value)) + 10f;
+            Color c = new Color(0.6f, 1f, 1f, 0.9f);
+            for (int i = 0; i < 4; i++)
+            {
+                float sx = (i & 1) == 0 ? -1f : 1f, sy = (i & 2) == 0 ? -1f : 1f;
+                Vector2 corner = centre + new Vector2(sx * s, sy * s);
+                Fill(new Rect(sx < 0 ? corner.x : corner.x - 12f, corner.y - (sy < 0 ? 0f : 2f), 12f, 2f), c);
+                Fill(new Rect(corner.x - (sx < 0 ? 0f : 2f), sy < 0 ? corner.y : corner.y - 12f, 2f, 12f), c);
+            }
+        }
+        GUI.Label(new Rect(centre.x - 100f, centre.y + r * 0.6f + 6f, 200f, 22f), label, labelStyle);
     }
 
-    /// <summary>Found targets, marked in every camera view (clamped to the screen edge when out of view).</summary>
+    /// <summary>Found targets, marked in every rover camera view (clamped to the screen edge when out of view).</summary>
     private void DrawTargetMarkers()
     {
         if (cam == null) return;
@@ -610,8 +1202,7 @@ public sealed class MarsHelicopter : MonoBehaviour
                 Vector2 d = g - c;
                 if (d.sqrMagnitude < 1f) d = Vector2.down;
                 float s = Mathf.Min((w * 0.5f - margin) / Mathf.Max(0.001f, Mathf.Abs(d.x)), (h * 0.5f - margin) / Mathf.Max(0.001f, Mathf.Abs(d.y)));
-                g = c + d * Mathf.Min(1f, s);
-                if (behind) g = c + d * s;
+                g = behind ? c + d * s : c + d * Mathf.Min(1f, s);
             }
             float distance = Vector3.Distance(transform.position, t.Position);
             float pulse = 0.75f + 0.25f * Mathf.Sin(Time.time * 4f + t.Position.x);
@@ -619,8 +1210,7 @@ public sealed class MarsHelicopter : MonoBehaviour
             GUI.color = new Color(1f, 1f, 1f, pulse);
             GUI.DrawTexture(new Rect(g.x - size * 0.5f, g.y - size * 0.5f, size, size), heat);
             GUI.color = Color.white;
-            string name = t.IsSample ? "SAMPLE" : "SCIENCE SITE";
-            GUI.Label(new Rect(g.x - 90f, g.y + size * 0.45f, 180f, 20f), $"{name}  {distance:0} m", markerStyle);
+            GUI.Label(new Rect(g.x - 90f, g.y + size * 0.45f, 180f, 20f), $"{t.Name}  {distance:0} m", markerStyle);
         }
     }
 
@@ -693,5 +1283,7 @@ public sealed class MarsHelicopter : MonoBehaviour
         labelStyle.normal.textColor = Color.white;
         markerStyle = new GUIStyle(labelStyle) { fontSize = 12 };
         markerStyle.normal.textColor = new Color(1f, 0.85f, 0.55f);
+        warnStyle = new GUIStyle(labelStyle) { fontSize = 20 };
+        warnStyle.normal.textColor = new Color(1f, 0.45f, 0.3f);
     }
 }

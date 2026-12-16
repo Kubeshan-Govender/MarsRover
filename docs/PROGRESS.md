@@ -20,7 +20,7 @@ This tracker follows the milestones in `Mars_Rover_Unity_Coding_AI_Build_Spec.md
 | 7 | Mission and battery systems | **Implemented with an intentional scope change** | `First Footprints` mission asset, objective tracking, return transmitter validation, completion state and retry | Complete and restart a full mission in Play mode. Battery drain is intentionally omitted: the rover uses an RTG. |
 | 8 | UI and menus | **Implemented** | Briefing/start screen, mission HUD, contextual prompts, pause menu, results screen, retry and return to briefing | Check menu flow and readability at common desktop resolutions |
 | 9 | Audio, effects, and visual pass | **In progress** | Perseverance-style rover, generated Mars landscape, synthesised audio for every sound, camera boot-up effect, five emotes with music, comms-range warning and orbiter recovery cutscene | Play-test the cutscene, all emotes and audio balance; tune the mix and remaining effects |
-| 10 | Testing, balancing, and build | **Not started** | No release build or acceptance run is recorded | Run full-mission checks, tune, verify clean launch, and create a distributable build |
+| 10 | Scout helicopter, transmission and first build | **In progress** | Flyable solar-powered scout helicopter with a thermal camera that finds and marks targets (survey flags removed), launch bay with mid-air unfold, transmit-from-anywhere cutscene ending in mission control, sample hatch, boomerang emote, Windows release build script and Inno Setup installer | Play a full mission start to finish; listen to the new sounds; rebuild the installer with the latest changes and test installing it |
 
 ## Current mission acceptance checklist
 
@@ -38,6 +38,19 @@ The checked items below confirm that the feature exists in the scene/code; they 
 - [ ] Run a clean-clone/editor-open check and create a build.
 
 ## Update log
+
+### 2026-12-16
+
+- **Rename:** the game is now **Resilliance the Rover** (briefing title, product name, editor menu, README).
+- **Scout helicopter** (`MarsHelicopter`): travels folded in a launch bay in the rear deck. `H` opens the lid, a gas charge pops it out with a puff of smoke, and it unfolds its legs and blades in mid-air. The player flies it (`W`/`A`/`S`/`D`, `Space`/`Ctrl`, `F` thermal, `V` view). Centring a heat signature within 22 m locks on and marks the target; marked targets stay highlighted for the rover. It has a solar battery (charges while stowed, needs 30% to fly, comes home on its own when the charge only covers the trip back). Returning, it folds up over the bay and drops in.
+- **Survey flags removed** from the scene builder, prefabs and scene; the helicopter is how targets are found.
+- **Transmit from anywhere** (`DataUplinkCutscene`): `T` sends the data via the relay orbiter. The cutscene shows packets leaving the rover's antenna, the orbiter receiving, then turning with its attitude thrusters and transmitting from the same dish, the signal reaching Earth, and mission control decoding it. The game ends in mission control with the results on the big screen and Retry / Main Menu / Quit buttons. The return-to-base rule is gone; the beacon still transmits too.
+- **Instrument arm:** fixed the arm floating in front of the body (the prefab saved its base 0.4 m beyond its bracket). Samples are now lifted high, swung over the deck and lowered into a sample hatch.
+- **Emote 6, Boomerang:** the arm catches the helicopter, throws it on a spinning loop and catches it again.
+- **Audio:** synthesised rotor loop, thruster hiss, and droid chatter for the comms-range orbiter (replacing its "hmm?" voice).
+- **Release build:** `Resilliance → Build Windows Release` (`ReleaseBuilder`) and an Inno Setup script (`Installer/Resilliance.iss`). Added a Quit button to the briefing and pause menus.
+- **Editor-only test keys:** `F9` completes the science objectives, `F10` parks the rover in front of the nearest sample.
+- **Verification:** each feature was tried in Play mode in the editor and seen working on screen: launch and unfold, flying and lock-on, return and stow, the boomerang, the arm's hatch route (from a distance), the whole transmission cutscene including the thruster burn and the results screen, and Retry. Not yet done: a full mission played start to finish, listening to the new sounds (including the comms-range chatter, whose cutscene was not triggered), and rebuilding and installing the installer with these changes. A Windows build was made and launched once earlier in the day, before the launch bay and transmission cutscene.
 
 ### 2026-12-14
 

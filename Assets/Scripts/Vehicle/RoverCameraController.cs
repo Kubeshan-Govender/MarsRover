@@ -113,7 +113,8 @@ public sealed class RoverCameraController : MonoBehaviour
     {
         if (Time.timeScale == 0f || CinematicOverride)
         {
-            ReleaseCursor();
+            // Whoever holds the override (e.g. the helicopter pilot view) manages the cursor.
+            if (Time.timeScale == 0f) ReleaseCursor();
             return;
         }
         Keyboard keyboard = Keyboard.current;

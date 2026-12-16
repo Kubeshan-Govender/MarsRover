@@ -116,6 +116,8 @@ public sealed class RoverController : MonoBehaviour
     public bool HoldPosition { get; set; }
     /// <summary>Set during cutscenes: the player has no control and the brakes are held.</summary>
     public bool CinematicHold { get; set; }
+    /// <summary>Hides the driving help while another system (e.g. the helicopter) has the screen.</summary>
+    public bool HideHud { get; set; }
     /// <summary>Set by RoverEmotes: drive/steer used while the player isn't pressing WASD.</summary>
     public bool EmoteActive { get; set; }
     public float EmoteDrive { get; set; }
@@ -173,6 +175,7 @@ public sealed class RoverController : MonoBehaviour
         if (GetComponent<CommsRangeMonitor>() == null) gameObject.AddComponent<CommsRangeMonitor>();
         if (GetComponent<RoverEmotes>() == null) gameObject.AddComponent<RoverEmotes>();
         if (GetComponent<MarsHelicopter>() == null) gameObject.AddComponent<MarsHelicopter>();
+        if (GetComponent<DataUplinkCutscene>() == null) gameObject.AddComponent<DataUplinkCutscene>();
         safePosition = chassisBody.position;
         safeRotation = UprightRotation(chassisBody.rotation);
     }
@@ -1010,12 +1013,12 @@ public sealed class RoverController : MonoBehaviour
 
     private void OnGUI()
     {
-        if (Time.timeScale == 0f || CinematicHold) return;
+        if (Time.timeScale == 0f || CinematicHold || HideHud) return;
         GUI.color = Color.white;
         GUI.Label(new Rect(16f, 16f, 470f, 26f), wasdInputReceived
             ? "W/S Drive  ·  A/D Differential Steer  ·  Space Brake  ·  E Interact"
             : "Click the Game view, then W/S Drive · A/D Steer · Space Brake · E Interact");
-        GUI.Label(new Rect(16f, 42f, 520f, 24f), "H: Helicopter Scan   R: Recover   C: View   Esc: Pause");
+        GUI.Label(new Rect(16f, 42f, 520f, 24f), "H: Helicopter   T: Transmit   R: Recover   C: View   Esc: Pause");
         if (Time.time < recoveryMessageUntil) GUI.Label(new Rect(16f, 66f, 260f, 24f), "Rover recovered to a safe position");
         if (stallFault) GUI.Label(new Rect(16f, 90f, 420f, 24f), "Obstacle too high - drive stopped. Release, reverse or steer around.");
     }

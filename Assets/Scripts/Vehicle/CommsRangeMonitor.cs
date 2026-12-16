@@ -140,7 +140,7 @@ public sealed class CommsRangeMonitor : MonoBehaviour
                 if (Cue(previous, 0.01f)) RoverAudio.Play(Sfx.Whoosh, 0.8f);
                 break;
             case Stage.Puzzled:
-                if (Cue(previous, 0.3f)) RoverAudio.Play(Sfx.Puzzled);
+                if (Cue(previous, 0.2f)) RoverAudio.Play(Sfx.Chatter, 0.8f); // beep bee-beep... boop boop?
                 if (Cue(previous, 1.9f)) RoverAudio.Play(Sfx.Found);
                 break;
             case Stage.Beam:
@@ -379,14 +379,22 @@ public sealed class CommsRangeMonitor : MonoBehaviour
     private void EnsureSatellite()
     {
         if (satellite != null) return;
-        Material[] rp = rover.Palette;
+        satellite = BuildOrbiter("Relay Orbiter (cutscene)", rover.Palette, out satelliteDish, out satelliteBlinker);
+        beam = CreateLine("Recovery Signal", 48);
+        beamGlow = CreateLine("Recovery Signal Glow", 2);
+        satellite.gameObject.SetActive(false);
+    }
+
+    /// <summary>The relay orbiter model: gold bus, two solar wings, a steerable dish and a blinking light. Shared with the data uplink cutscene.</summary>
+    public static Transform BuildOrbiter(string name, Material[] rp, out Transform satelliteDish, out Transform satelliteBlinker)
+    {
         Material solar = RoverLook.MakeMaterial("Orbiter Solar Cells", new Color(0.05f, 0.09f, 0.22f), 0.6f, 0.85f);
         var materials = new Material[RoverLook.SlotCount + 1];
         for (int i = 0; i < RoverLook.SlotCount; i++) materials[i] = rp[i];
         int Solar = RoverLook.SlotCount;
         materials[Solar] = solar;
 
-        satellite = new GameObject("Relay Orbiter (cutscene)").transform;
+        Transform satellite = new GameObject(name).transform;
         satellite.localScale = Vector3.one * 2.2f;
 
         var kit = new ProceduralMeshKit(materials.Length);
@@ -435,12 +443,10 @@ public sealed class CommsRangeMonitor : MonoBehaviour
         light.GetComponent<MeshRenderer>().sharedMaterial = blink;
         satelliteBlinker = light.transform;
 
-        beam = CreateLine("Recovery Signal", 48);
-        beamGlow = CreateLine("Recovery Signal Glow", 2);
-        satellite.gameObject.SetActive(false);
+        return satellite;
     }
 
-    private static LineRenderer CreateLine(string name, int points)
+    public static LineRenderer CreateLine(string name, int points)
     {
         var line = new GameObject(name).AddComponent<LineRenderer>();
         line.positionCount = points;
