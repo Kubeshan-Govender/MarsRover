@@ -2,6 +2,15 @@
 
 An early Unity prototype about driving a six-wheel Mars rover, finding science targets with a scout helicopter, and sending the data home to Earth.
 
+## Download
+
+**[Get the latest Windows release (v1.0.0)](https://github.com/Kubeshan-Govender/MarsRover/releases/latest)** for Windows 10/11, 64-bit:
+
+- `Resilliance-the-Rover-Setup-1.0.0.exe`: the installer. It installs for your user without an admin prompt.
+- `Resilliance-the-Rover-1.0.0-win64-portable.zip`: the portable build. Unzip it anywhere and run `Resilliance the Rover.exe`.
+
+The installer is not code-signed, so Windows SmartScreen may warn you. Choose **More info → Run anyway**.
+
 ![Schematic overview of the First Footprints route](docs/images/mission-route.svg)
 
 > **This is a route schematic, not a gameplay screenshot.** It is drawn from the current scene-builder coordinates so contributors can see where the mission sites sit in relation to the landing zone and crater ramp.
@@ -160,6 +169,12 @@ The whole scene can be regenerated from **Resilliance → Build Mars Expedition 
    ```
 
    The installer is written to `Builds/Installer/Resilliance-the-Rover-Setup-<version>.exe`. It installs for the current user without an admin prompt, with a Start menu entry, an optional desktop shortcut and an uninstaller. Change the version in both `ReleaseBuilder.cs` and `Resilliance.iss`, and keep the installer's `AppId` the same so updates replace the old install.
+
+3. Publish a GitHub release with the installer and a zip of `Builds/Windows`, for example:
+
+   ```powershell
+   gh release create v1.0.0 --title "Resilliance the Rover v1.0.0" --notes-file <notes.md> Builds\Installer\Resilliance-the-Rover-Setup-1.0.0.exe <portable.zip>
+   ```
 
 `Builds/` is not tracked by git.
 
