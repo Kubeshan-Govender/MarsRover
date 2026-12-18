@@ -6,10 +6,10 @@ An early Unity prototype about driving a six-wheel Mars rover, finding science t
 
 ## Download
 
-**[Get the latest Windows release (v1.0.0)](https://github.com/Kubeshan-Govender/MarsRover/releases/latest)** for Windows 10/11, 64-bit:
+**[Get the latest Windows release (v1.1.0)](https://github.com/Kubeshan-Govender/MarsRover/releases/latest)** for Windows 10/11, 64-bit:
 
-- `Resilliance-the-Rover-Setup-1.0.0.exe`: the installer. It installs for your user without an admin prompt.
-- `Resilliance-the-Rover-1.0.0-win64-portable.zip`: the portable build. Unzip it anywhere and run `Resilliance the Rover.exe`.
+- `Resilliance-the-Rover-Setup-1.1.0.exe`: the installer. It installs for your user without an admin prompt.
+- `Resilliance-the-Rover-1.1.0-win64-portable.zip`: the portable build. Unzip it anywhere and run `Resilliance the Rover.exe`.
 
 The installer is not code-signed, so Windows SmartScreen may warn you. Choose **More info → Run anyway**.
 
@@ -188,7 +188,7 @@ The whole scene can be regenerated from **Resilliance → Build Mars Expedition 
 
 ### Building a Windows release
 
-1. In Unity, choose **Resilliance → Build Windows Release** ([`ReleaseBuilder.cs`](Assets/Editor/ReleaseBuilder.cs)). It sets the version (1.0.0), builds 64-bit Windows into `Builds/Windows`, and removes the debug folders that should not ship. The first build compiles every shader variant and can take over half an hour; later builds are much faster.
+1. In Unity, choose **Resilliance → Build Windows Release** ([`ReleaseBuilder.cs`](Assets/Editor/ReleaseBuilder.cs)). It sets the version (1.1.0), makes the rover logo if it is missing, builds 64-bit Windows into `Builds/Windows`, and removes the debug folders that should not ship. The first build compiles every shader variant and can take over half an hour; later builds are much faster.
 2. Package it with [Inno Setup 6](https://jrsoftware.org/isinfo.php):
 
    ```powershell
@@ -200,7 +200,7 @@ The whole scene can be regenerated from **Resilliance → Build Mars Expedition 
 3. Publish a GitHub release with the installer and a zip of `Builds/Windows`, for example:
 
    ```powershell
-   gh release create v1.0.0 --title "Resilliance the Rover v1.0.0" --notes-file <notes.md> Builds\Installer\Resilliance-the-Rover-Setup-1.0.0.exe <portable.zip>
+   gh release create v1.1.0 --title "Resilliance the Rover v1.1.0" --notes-file <notes.md> Builds\Installer\Resilliance-the-Rover-Setup-1.1.0.exe <portable.zip>
    ```
 
 `Builds/` is not tracked by git.
