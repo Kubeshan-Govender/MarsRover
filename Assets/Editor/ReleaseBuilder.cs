@@ -12,7 +12,7 @@ using UnityEngine;
 /// </summary>
 public static class ReleaseBuilder
 {
-    public const string Version = "1.0.0";
+    public const string Version = "1.1.0";
     private const string ScenePath = "Assets/Scenes/MarsRover_Test.unity";
     private const string OutputFolder = "Builds/Windows";
 

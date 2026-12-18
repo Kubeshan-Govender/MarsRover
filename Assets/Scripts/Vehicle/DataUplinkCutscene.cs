@@ -799,7 +799,7 @@ public sealed class DataUplinkCutscene : MonoBehaviour
     }
 
     /// <summary>A unit-radius sphere with longitude/latitude UVs and smooth normals.</summary>
-    private static Mesh UvSphere(int segments, int rings)
+    internal static Mesh UvSphere(int segments, int rings)
     {
         var verts = new List<Vector3>();
         var uvs = new List<Vector2>();
@@ -836,7 +836,7 @@ public sealed class DataUplinkCutscene : MonoBehaviour
 
     // ---- Materials and textures ----------------------------------------------------------
 
-    private static Material Glow(string name, Color colour, float strength)
+    internal static Material Glow(string name, Color colour, float strength)
     {
         Material m = RoverLook.MakeMaterial(name, colour * 0.2f, 0f, 0.6f);
         m.EnableKeyword("_EMISSION");
@@ -854,7 +854,7 @@ public sealed class DataUplinkCutscene : MonoBehaviour
         return m;
     }
 
-    private static Material Unlit(string name, Color colour)
+    internal static Material Unlit(string name, Color colour)
     {
         Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
         if (shader == null) return Glow(name, colour, 3f);
@@ -863,7 +863,7 @@ public sealed class DataUplinkCutscene : MonoBehaviour
         return m;
     }
 
-    private static Material PlanetMaterial(string name, Texture2D texture, float glow)
+    internal static Material PlanetMaterial(string name, Texture2D texture, float glow)
     {
         Material m = RoverLook.MakeMaterial(name, Color.white, 0f, 0.15f);
         if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", texture);
@@ -878,7 +878,7 @@ public sealed class DataUplinkCutscene : MonoBehaviour
         return m;
     }
 
-    private static Texture2D MarsTexture()
+    internal static Texture2D MarsTexture()
     {
         const int w = 512, h = 256;
         var t = new Texture2D(w, h, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Repeat, name = "Mars Globe" };

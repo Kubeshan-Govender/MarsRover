@@ -4,7 +4,7 @@
 ; The installer is written to Builds\Installer.
 
 #define AppName "Resilliance the Rover"
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 #define AppExe "Resilliance the Rover.exe"
 #define BuildDir "..\Builds\Windows"
 

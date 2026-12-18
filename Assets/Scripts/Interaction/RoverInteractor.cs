@@ -102,18 +102,28 @@ public sealed class RoverInteractor : MonoBehaviour
     private void OnGUI()
     {
         if (Time.timeScale == 0f) return;
+        float s = FlightHud.Scale;
+        float y = Screen.height * 0.78f;
         if (currentTarget != null)
         {
             string prompt = currentTarget.IsAvailable
-                ? currentTarget.InteractionPrompt
-                : $"{currentTarget.InteractionPrompt} — Unavailable";
-            GUI.Box(new Rect((Screen.width - 480f) * 0.5f, Screen.height - 88f, 480f, 34f), prompt);
+                ? currentTarget.InteractionPrompt.ToUpperInvariant()
+                : $"{currentTarget.InteractionPrompt.ToUpperInvariant()} · UNAVAILABLE";
+            DrawHudBox(y, prompt, currentTarget.IsAvailable ? FlightHud.Green : FlightHud.Amber, s);
         }
 
-        if (Time.unscaledTime < feedbackUntil)
-            GUI.Box(new Rect((Screen.width - 520f) * 0.5f, Screen.height - 130f, 520f, 32f), feedbackMessage);
-        if (!string.IsNullOrEmpty(progressMessage))
-            GUI.Box(new Rect((Screen.width - 420f) * 0.5f, Screen.height - 170f, 420f, 32f), progressMessage);
+        if (Time.unscaledTime < feedbackUntil) DrawHudBox(y - 36f * s, feedbackMessage, FlightHud.Cyan, s);
+        if (!string.IsNullOrEmpty(progressMessage)) DrawHudBox(y - 72f * s, progressMessage, FlightHud.Green, s);
+    }
+
+    private static void DrawHudBox(float y, string text, Color colour, float s)
+    {
+        GUIStyle style = FlightHud.Style(Mathf.RoundToInt(14f * s), TextAnchor.MiddleCenter, true);
+        float width = style.CalcSize(new GUIContent(text)).x + 36f * s;
+        Rect box = new Rect((Screen.width - width) * 0.5f, y, width, 28f * s);
+        FlightHud.Fill(box, new Color(0f, 0f, 0f, 0.5f));
+        FlightHud.Outline(box, 1.5f, colour);
+        FlightHud.Text(box, text, Mathf.RoundToInt(14f * s), colour, TextAnchor.MiddleCenter, true);
     }
 
     private void OnDrawGizmosSelected()
