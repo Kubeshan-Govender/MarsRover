@@ -64,6 +64,24 @@ public sealed class RoverCameraController : MonoBehaviour
         _ => "Mast"
     };
 
+    /// <summary>True while the steerable mast camera is the live view.</summary>
+    public bool IsMastView => currentView == CameraView.Mast;
+    /// <summary>Mast camera optical zoom relative to its widest setting.</summary>
+    public float ZoomFactor => currentView == CameraView.Mast && mastFieldOfView > 0.1f ? defaultFieldOfView / mastFieldOfView : 1f;
+    /// <summary>How many times the player has changed view (the tutorial watches this).</summary>
+    public int ViewChanges { get; private set; }
+    /// <summary>Accumulated right-drag look distance in pixels (the tutorial watches this).</summary>
+    public float LookDistance { get; private set; }
+
+    /// <summary>Back to the mast camera, centred and unzoomed (new mission).</summary>
+    public void ResetToMastView()
+    {
+        currentView = CameraView.Mast;
+        mastPan = mastTilt = 0f;
+        mastFieldOfView = defaultFieldOfView;
+        followVelocity = Vector3.zero;
+    }
+
     private void Awake()
     {
         if (roverCamera == null) roverCamera = GetComponentInChildren<Camera>();
@@ -123,6 +141,7 @@ public sealed class RoverCameraController : MonoBehaviour
 
         bool looking = mouse != null && mouse.rightButton.isPressed;
         Vector2 mouseDelta = looking ? mouse.delta.ReadValue() : Vector2.zero;
+        LookDistance += mouseDelta.magnitude;
         float scroll = mouse == null ? 0f : mouse.scroll.ReadValue().y;
         // Lock the cursor while dragging so the view can turn freely.
         if (looking) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
@@ -162,6 +181,7 @@ public sealed class RoverCameraController : MonoBehaviour
     private void NextView()
     {
         currentView = (CameraView)(((int)currentView + 1) % ViewCount);
+        ViewChanges++;
         orbitYaw = transform.eulerAngles.y;
         orbitPitch = currentView == CameraView.Survey ? 48f : 12f;
         followVelocity = Vector3.zero;
@@ -292,16 +312,5 @@ public sealed class RoverCameraController : MonoBehaviour
     }
 
     private void OnDisable() => ReleaseCursor();
-
-    private void OnGUI()
-    {
-        if (CinematicOverride) return;
-        string help = currentView switch
-        {
-            CameraView.Mast => "Right-drag: look   Wheel: zoom   Middle-click: recentre",
-            CameraView.FreeRoam => "Arrows: fly   PgUp/PgDn: up/down   Shift: fast   Right-drag: look   Wheel: speed",
-            _ => "Right-drag: orbit   Wheel: zoom"
-        };
-        GUI.Label(new Rect(16f, 90f, 640f, 24f), $"Camera: {CurrentViewName}   C: Change View   {help}");
-    }
+    // The camera mode and zoom are shown on the flight-style HUD (RoverHud).
 }

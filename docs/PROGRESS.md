@@ -1,6 +1,6 @@
 # Development progress
 
-**Last updated:** 2026-12-14  
+**Last updated:** 2026-12-18  
 **Current milestone:** 9 — Audio, effects, and visual pass (in progress)  
 **Next milestone:** 10 — Testing, balancing, and build
 
@@ -21,6 +21,7 @@ This tracker follows the milestones in `Mars_Rover_Unity_Coding_AI_Build_Spec.md
 | 8 | UI and menus | **Implemented** | Briefing/start screen, mission HUD, contextual prompts, pause menu, results screen, retry and return to briefing | Check menu flow and readability at common desktop resolutions |
 | 9 | Audio, effects, and visual pass | **In progress** | Perseverance-style rover, generated Mars landscape, synthesised audio for every sound, camera boot-up effect, five emotes with music, comms-range warning and orbiter recovery cutscene | Play-test the cutscene, all emotes and audio balance; tune the mix and remaining effects |
 | 10 | Scout helicopter, transmission and first build | **In progress** | Flyable solar-powered scout helicopter with a thermal camera that finds and marks targets (survey flags removed), launch bay with mid-air unfold, transmit-from-anywhere cutscene ending in mission control, sample hatch, boomerang emote, Windows release build script and Inno Setup installer | Play a full mission start to finish; listen to the new sounds; rebuild the installer with the latest changes and test installing it |
+| 11 | Front end: landing intro, levels, tutorial, flight HUD | **Implemented** | EDL/sky-crane intro cinematic, main menu with three unlockable levels and saved best times, timed dust-storm level, 14-step tutorial, flight-style HUD for the rover and the helicopter, on-screen help text removed | Checked in Play mode: the full intro, the menu, starting Landing Day, its first three steps, and the rover and helicopter HUDs. Still to play: the whole tutorial, Storm Front to time-out, and Next Mission after a win |
 
 ## Current mission acceptance checklist
 

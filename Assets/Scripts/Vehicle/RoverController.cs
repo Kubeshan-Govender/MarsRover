@@ -126,6 +126,12 @@ public sealed class RoverController : MonoBehaviour
     public bool PlayerSteering { get; private set; }
     public float SpeedKph => chassisBody == null ? 0f : chassisBody.linearVelocity.magnitude * 3.6f;
     public string CurrentSurfaceName => RoverSurface.DisplayName(currentSurface);
+    /// <summary>Drive cut out after stalling against an obstacle (shown as a HUD caution).</summary>
+    public bool StallFault => stallFault;
+    /// <summary>True for a moment after the rover was recovered to its last safe position.</summary>
+    public bool RecentlyRecovered => Time.time < recoveryMessageUntil;
+    /// <summary>Linear velocity of the chassis, for the HUD's flight-path marker.</summary>
+    public Vector3 Velocity => chassisBody == null ? Vector3.zero : chassisBody.linearVelocity;
 
     private static readonly string[] WheelNames =
     {
@@ -176,6 +182,11 @@ public sealed class RoverController : MonoBehaviour
         if (GetComponent<RoverEmotes>() == null) gameObject.AddComponent<RoverEmotes>();
         if (GetComponent<MarsHelicopter>() == null) gameObject.AddComponent<MarsHelicopter>();
         if (GetComponent<DataUplinkCutscene>() == null) gameObject.AddComponent<DataUplinkCutscene>();
+        // Front end and presentation: landing intro, main menu, tutorial coach and camera HUD.
+        if (GetComponent<RoverHud>() == null) gameObject.AddComponent<RoverHud>();
+        if (GetComponent<TutorialDirector>() == null) gameObject.AddComponent<TutorialDirector>();
+        if (GetComponent<IntroCinematic>() == null) gameObject.AddComponent<IntroCinematic>();
+        if (GetComponent<GameFlow>() == null) gameObject.AddComponent<GameFlow>();
         safePosition = chassisBody.position;
         safeRotation = UprightRotation(chassisBody.rotation);
     }
@@ -1011,17 +1022,7 @@ public sealed class RoverController : MonoBehaviour
 
     private static Quaternion UprightRotation(Quaternion rotation) => Quaternion.Euler(0f, rotation.eulerAngles.y, 0f);
 
-    private void OnGUI()
-    {
-        if (Time.timeScale == 0f || CinematicHold || HideHud) return;
-        GUI.color = Color.white;
-        GUI.Label(new Rect(16f, 16f, 470f, 26f), wasdInputReceived
-            ? "W/S Drive  ·  A/D Differential Steer  ·  Space Brake  ·  E Interact"
-            : "Click the Game view, then W/S Drive · A/D Steer · Space Brake · E Interact");
-        GUI.Label(new Rect(16f, 42f, 520f, 24f), "H: Helicopter   T: Transmit   R: Recover   C: View   Esc: Pause");
-        if (Time.time < recoveryMessageUntil) GUI.Label(new Rect(16f, 66f, 260f, 24f), "Rover recovered to a safe position");
-        if (stallFault) GUI.Label(new Rect(16f, 90f, 420f, 24f), "Obstacle too high - drive stopped. Release, reverse or steer around.");
-    }
+    // Driving help moved to the tutorial; faults and recoveries are HUD cautions (RoverHud).
 
     private void OnDisable()
     {

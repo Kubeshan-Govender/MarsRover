@@ -120,6 +120,35 @@ public sealed class MarsHelicopter : MonoBehaviour
     public int TargetsFound { get { int n = 0; foreach (Target t in targets) if (t.Revealed) n++; return n; } }
     public int SamplesFound { get { int n = 0; foreach (Target t in targets) if (t.Revealed && t.IsSample) n++; return n; } }
 
+    /// <summary>True while the player is flying the helicopter.</summary>
+    public bool IsFlying => phase == Phase.Pilot;
+    /// <summary>True while the thermal camera is on.</summary>
+    public bool ThermalOn => thermal;
+    /// <summary>Charge needed before the helicopter may take off.</summary>
+    public float MinLaunchCharge => minLaunchCharge;
+    /// <summary>Horizontal distance from the rover, while deployed.</summary>
+    public float RangeFromRover
+    {
+        get
+        {
+            if (heli == null || !IsDeployed) return 0f;
+            Vector3 off = heli.position - transform.position;
+            off.y = 0f;
+            return off.magnitude;
+        }
+    }
+
+    /// <summary>Marked targets still waiting for the rover (position, and whether it is a sample).</summary>
+    public void GetMarkedTargets(List<(Vector3 position, bool sample)> into)
+    {
+        into.Clear();
+        foreach (Target t in targets)
+            if (t.Revealed && t.Available) into.Add((t.Position, t.IsSample));
+    }
+
+    // Smoothed flight velocity for the HUD tapes and flight-path marker.
+    private Vector3 hudVelocity, hudLastPosition;
+
     /// <summary>True if a found sample (or science site) is still waiting to be collected (or scanned).</summary>
     public bool HasMarkedTargets(bool samples)
     {
@@ -187,6 +216,9 @@ public sealed class MarsHelicopter : MonoBehaviour
         if (heli == null || Time.timeScale == 0f) return;
         float dt = Time.deltaTime;
         phaseTime += dt;
+        if (dt > 0f)
+            hudVelocity = Vector3.Lerp(hudVelocity, (heli.position - hudLastPosition) / dt, 1f - Mathf.Exp(-6f * dt));
+        hudLastPosition = heli.position;
 
         Keyboard keyboard = Keyboard.current;
         bool missionLive = mission != null && mission.IsMissionStarted && mission.State != MissionState.Completed;
@@ -1040,65 +1072,41 @@ public sealed class MarsHelicopter : MonoBehaviour
 
         if (Time.unscaledTime < staticFlashUntil)
             CommsRangeMonitor.DrawStatic((staticFlashUntil - Time.unscaledTime) / StaticFlashTime);
-
-        if (mission.State != MissionState.Completed && roverCamera) DrawStatusPanel();
     }
 
-    private void DrawStatusPanel()
+    /// <summary>Short status for the HUD and the launch/landing shots.</summary>
+    public string StatusText() => phase switch
     {
-        const float width = 340f;
-        float x = Mathf.Max(12f, Screen.width - width - 16f);
-        Rect box = new Rect(x, 194f, width, 92f);
-        GUI.Box(box, "SCOUT HELICOPTER");
-        DrawBattery(new Rect(x + 14f, 222f, width - 28f, 16f));
-        GUI.Label(new Rect(x + 14f, 242f, width - 28f, 22f), StatusText());
-        GUI.Label(new Rect(x + 14f, 262f, width - 28f, 22f), HintText());
-    }
-
-    private string StatusText() => phase switch
-    {
-        Phase.Docked when Charge >= 99.95f => "In the launch bay · battery full",
-        Phase.Docked => $"In the launch bay · charging +{solarChargePerSecond:0.0}%/s",
-        Phase.Launch => "Launching from the deck",
-        Phase.Climb => "Taking off",
-        Phase.Pilot => "In flight",
-        Phase.Return => returningForBattery ? "Low battery · flying back" : "Flying back to the rover",
-        Phase.Stow => "Folding up and dropping into the bay",
-        Phase.Boomerang => "Boomerang!",
-        _ => "Lining up over the launch bay"
+        Phase.Docked when Charge >= 99.95f => "STOWED · FULL",
+        Phase.Docked when Charge >= minLaunchCharge => "STOWED · READY",
+        Phase.Docked => "STOWED · CHARGING",
+        Phase.Launch => "LAUNCH",
+        Phase.Climb => "CLIMB",
+        Phase.Pilot => "FLIGHT",
+        Phase.Return => returningForBattery ? "LOW BATTERY · RTB" : "RETURNING",
+        Phase.Stow => "STOWING",
+        Phase.Boomerang => "BOOMERANG!",
+        _ => "ALIGNING OVER BAY"
     };
-
-    private string HintText()
-    {
-        if (phase != Phase.Docked) return $"Targets marked: {SamplesFound} samples, {TargetsFound - SamplesFound} sites";
-        if (Charge >= minLaunchCharge) return "H  Launch and fly the helicopter (rover stopped)";
-        float seconds = (minLaunchCharge - Charge) / Mathf.Max(0.01f, solarChargePerSecond);
-        return $"Ready to fly in {seconds:0}s (needs {minLaunchCharge:0}%)";
-    }
-
-    private void DrawBattery(Rect r)
-    {
-        Fill(r, new Color(0f, 0f, 0f, 0.6f));
-        float f = Charge / 100f;
-        Color c = f < minLaunchCharge / 100f ? new Color(0.95f, 0.3f, 0.2f) : f < 0.6f ? new Color(0.95f, 0.75f, 0.2f) : new Color(0.35f, 0.9f, 0.45f);
-        Fill(new Rect(r.x + 2f, r.y + 2f, (r.width - 4f) * f, r.height - 4f), c);
-        Fill(new Rect(r.x + 2f + (r.width - 4f) * minLaunchCharge / 100f, r.y, 1f, r.height), new Color(1f, 1f, 1f, 0.7f));
-        GUI.Label(new Rect(r.x + 6f, r.y - 3f, r.width, r.height + 6f), $"Solar battery {Charge:0}%", textStyle);
-    }
 
     private void DrawDeployBanner()
     {
-        Rect r = new Rect(16f, 16f, 420f, 60f);
-        Fill(r, new Color(0f, 0f, 0f, 0.5f));
-        GUI.Label(new Rect(28f, 22f, 400f, 26f), "SCOUT HELICOPTER", titleStyle);
-        GUI.Label(new Rect(28f, 48f, 400f, 22f), StatusText(), textStyle);
+        float s = FlightHud.Scale;
+        FlightHud.Text(new Rect(24f * s, 20f * s, 400f * s, 22f * s), "SCOUT", Mathf.RoundToInt(18f * s), FlightHud.Green, TextAnchor.MiddleLeft, true);
+        FlightHud.Text(new Rect(24f * s, 42f * s, 400f * s, 18f * s), StatusText(), Mathf.RoundToInt(13f * s), FlightHud.Green);
     }
 
-    /// <summary>The helicopter's camera feed while you fly it: thermal palette, reticle and lock-ons.</summary>
+    private readonly List<HudCaret> carets = new List<HudCaret>();
+
+    /// <summary>
+    /// The helicopter's camera feed while you fly it: a flight HUD (heading tape, conformal pitch
+    /// ladder, ground-speed and altitude tapes, battery and range), plus the thermal palette and lock-ons.
+    /// </summary>
     private void DrawPilotView()
     {
         if (cam == null) return;
-        float w = Screen.width, h = Screen.height;
+        float w = Screen.width, h = Screen.height, s = FlightHud.Scale;
+        Color hud = FlightHud.Green;
         if (thermal)
         {
             // Cold ground: wash the image deep blue-violet, with faint scan lines.
@@ -1106,54 +1114,98 @@ public sealed class MarsHelicopter : MonoBehaviour
             for (float y = (Time.time * 40f) % 4f; y < h; y += 4f)
                 Fill(new Rect(0f, y, w, 1f), new Color(0.4f, 0.6f, 1f, 0.035f));
             // The rover's radioisotope generator runs hot, so the rover itself glows.
-            DrawHeatBlob(transform.position - transform.forward * 1.9f + Vector3.up * 1.2f, 0.5f, 0.7f, "ROVER (RTG)", null, 60f);
+            DrawHeatBlob(transform.position - transform.forward * 1.9f + Vector3.up * 1.2f, 0.5f, 0.7f, "ROVER", null, 60f);
             foreach (Target t in targets)
             {
                 if (!t.InView) continue;
                 float pulse = 0.8f + 0.2f * Mathf.Sin(Time.time * 5f);
                 float distance = Vector3.Distance(cam.transform.position, t.AimPoint);
                 string label = t.Revealed ? $"{t.Name} · MARKED"
-                    : t.Lock > 0f ? $"LOCKING {Mathf.Clamp01(t.Lock / lockSeconds) * 100f:0}%"
-                    : distance > detectionRange ? $"HEAT SIGNATURE {distance:0} m · FLY CLOSER"
-                    : "HEAT SIGNATURE · CENTRE IT TO LOCK";
+                    : t.Lock > 0f ? $"LOCK {Mathf.Clamp01(t.Lock / lockSeconds) * 100f:0}%"
+                    : distance > detectionRange ? $"HEAT · {distance:0} m"
+                    : "HEAT · CENTRE TO LOCK";
                 // Faint until close enough to lock.
                 float strength = pulse * Mathf.Lerp(1f, 0.45f, Mathf.InverseLerp(detectionRange, detectionRange * 1.6f, distance));
                 DrawHeatBlob(t.AimPoint, t.IsSample ? 1.4f : 2.6f, strength, label, t.Revealed || t.Lock <= 0f ? null : (float?)(t.Lock / lockSeconds));
             }
         }
 
-        // Centre reticle.
-        Color reticle = new Color(0.7f, 0.95f, 1f, 0.8f);
-        Fill(new Rect(w * 0.5f - 18f, h * 0.5f, 12f, 1f), reticle);
-        Fill(new Rect(w * 0.5f + 6f, h * 0.5f, 12f, 1f), reticle);
-        Fill(new Rect(w * 0.5f, h * 0.5f - 18f, 1f, 12f), reticle);
-        Fill(new Rect(w * 0.5f, h * 0.5f + 6f, 1f, 12f), reticle);
-
-        // Readouts.
+        Vector2 centre = new Vector2(w * 0.5f, h * 0.5f);
         float altitude = heli.position.y - GroundHeight(heli.position);
         Vector3 off = heli.position - transform.position; off.y = 0f;
         float range = off.magnitude;
-        Rect panel = new Rect(16f, 16f, 400f, 116f);
-        Fill(panel, new Color(0f, 0f, 0.08f, 0.55f));
-        GUI.Label(new Rect(28f, 22f, 380f, 28f), thermal ? "SCOUT · THERMAL CAMERA" : "SCOUT · VISUAL CAMERA", titleStyle);
-        GUI.Label(new Rect(28f, 50f, 380f, 22f), $"ALT {altitude:0} m   ·   {range:0} m FROM ROVER   ·   TILT {cameraPitch:0}°", textStyle);
-        GUI.Label(new Rect(28f, 70f, 380f, 22f), $"Marked: {SamplesFound} samples, {TargetsFound - SamplesFound} science sites", textStyle);
-        DrawBattery(new Rect(28f, 98f, 376f, 16f));
+        Vector3 flat = new Vector3(hudVelocity.x, 0f, hudVelocity.z);
+        float heading = cam.transform.eulerAngles.y;
 
-        if (!thermal)
-            GUI.Label(new Rect(0f, h * 0.5f + 40f, w, 24f), "Thermal camera off. Press F to see heat signatures.", labelStyle);
-        if (range > radioRange * 0.85f)
-            GUI.Label(new Rect(0f, 150f, w, 30f), "RADIO RANGE LIMIT", warnStyle);
+        // Viewfinder frame, conformal horizon and pitch ladder, boresight and flight path.
+        FlightHud.CornerFrame(new Rect(w * 0.04f, h * 0.06f, w * 0.92f, h * 0.88f), 36f * s, 2f, FlightHud.GreenDim);
+        FlightHud.PitchLadder(cam, hud, s);
+        if (onboardView) FlightHud.Boresight(centre, s, hud);
+        else FlightHud.Circle(centre, 4f * s, 1.5f, hud, 10);
+        FlightHud.FlightPathMarker(cam, hudVelocity, s, hud);
+
+        // Heading tape with the bearing home and to marked targets.
+        carets.Clear();
+        if (range > 2f)
+        {
+            Vector3 home = transform.position - heli.position;
+            carets.Add(new HudCaret(Mathf.Atan2(home.x, home.z) * Mathf.Rad2Deg, FlightHud.Cyan, "HOME"));
+        }
+        foreach (Target t in targets)
+        {
+            if (!t.Revealed || !t.Available) continue;
+            Vector3 d = t.Position - heli.position;
+            carets.Add(new HudCaret(Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg, FlightHud.Amber, t.IsSample ? "SMP" : "SITE"));
+        }
+        FlightHud.HeadingTape(new Rect(centre.x - 230f * s, 46f * s, 460f * s, 34f * s), heading, hud, s, carets);
+
+        // Ground speed (left) and height above ground (right).
+        float tapeH = h * 0.42f;
+        FlightHud.VerticalTape(new Rect(centre.x - h * 0.5f - 20f * s, centre.y - tapeH * 0.5f, 10f * s, tapeH),
+            flat.magnitude, 34f * s, 0.5f, 2, "0.0", false, "GS m/s", hud, s, 0f);
+        FlightHud.VerticalTape(new Rect(centre.x + h * 0.5f + 10f * s, centre.y - tapeH * 0.5f, 10f * s, tapeH),
+            altitude, 9f * s, 1f, 5, "0", true, "AGL m", hud, s, 0f);
+        float vs = hudVelocity.y;
+        FlightHud.Text(new Rect(centre.x + h * 0.5f + 20f * s, centre.y + tapeH * 0.5f + 6f * s, 120f * s, 18f * s),
+            $"VS {(vs >= 0f ? "+" : "")}{vs:0.0}", Mathf.RoundToInt(13f * s), hud);
+
+        // Mode block, top left.
+        float x0 = w * 0.04f + 18f * s, y0 = h * 0.06f + 14f * s;
+        FlightHud.Text(new Rect(x0, y0, 300f * s, 22f * s), thermal ? "SCOUT · IR" : "SCOUT · EO", Mathf.RoundToInt(18f * s), hud, TextAnchor.MiddleLeft, true);
+        FlightHud.Text(new Rect(x0, y0 + 22f * s, 300f * s, 18f * s), $"{(onboardView ? "NOSE CAM" : "CHASE")}   TILT {cameraPitch:0}°", Mathf.RoundToInt(13f * s), hud);
+        if (Mathf.Repeat(Time.unscaledTime, 1f) < 0.6f)
+            FlightHud.Text(new Rect(w * 0.96f - 120f * s, y0, 100f * s, 22f * s), "● REC", Mathf.RoundToInt(14f * s), FlightHud.Red, TextAnchor.MiddleRight, true);
+
+        // Battery and range, bottom left.
+        float yb = h * 0.94f - 70f * s;
+        float frac = Charge / 100f;
+        Color battery = frac < 0.2f ? FlightHud.Red : frac < 0.4f ? FlightHud.Amber : hud;
+        FlightHud.Text(new Rect(x0, yb, 90f * s, 18f * s), "BATT", Mathf.RoundToInt(12f * s), hud, TextAnchor.MiddleLeft, true);
+        FlightHud.Bar(new Rect(x0 + 52f * s, yb + 3f * s, 150f * s, 12f * s), frac, battery, hud);
+        FlightHud.Text(new Rect(x0 + 210f * s, yb, 60f * s, 18f * s), $"{Charge:0}%", Mathf.RoundToInt(13f * s), battery, TextAnchor.MiddleLeft, true);
+        float rangeFrac = range / radioRange;
+        Color rangeColour = rangeFrac > 0.85f ? FlightHud.Amber : hud;
+        FlightHud.Text(new Rect(x0, yb + 22f * s, 90f * s, 18f * s), "LINK", Mathf.RoundToInt(12f * s), hud, TextAnchor.MiddleLeft, true);
+        FlightHud.Bar(new Rect(x0 + 52f * s, yb + 25f * s, 150f * s, 12f * s), 1f - rangeFrac, rangeColour, hud);
+        FlightHud.Text(new Rect(x0 + 210f * s, yb + 22f * s, 80f * s, 18f * s), $"{range:0} m", Mathf.RoundToInt(13f * s), rangeColour, TextAnchor.MiddleLeft, true);
+        if (returningForBattery)
+            FlightHud.Text(new Rect(x0, yb + 44f * s, 300f * s, 18f * s), "AUTO RTB · LOW BATTERY", Mathf.RoundToInt(13f * s), FlightHud.Red, TextAnchor.MiddleLeft, true);
+
+        // Marked targets, bottom right.
+        float xr = w * 0.96f - 18f * s;
+        FlightHud.Text(new Rect(xr - 260f * s, yb, 260f * s, 18f * s), "MARKED", Mathf.RoundToInt(12f * s), hud, TextAnchor.MiddleRight, true);
+        FlightHud.Text(new Rect(xr - 260f * s, yb + 22f * s, 260f * s, 18f * s),
+            $"SMP {SamplesFound}   SITE {TargetsFound - SamplesFound}", Mathf.RoundToInt(15f * s), hud, TextAnchor.MiddleRight, true);
+
+        if (rangeFrac > 0.85f && Mathf.Repeat(Time.unscaledTime, 0.7f) < 0.45f)
+            FlightHud.Text(new Rect(0f, h * 0.22f, w, 26f * s), "RANGE LIMIT", Mathf.RoundToInt(20f * s), FlightHud.Amber, TextAnchor.MiddleCenter, true);
 
         if (thermal)
         {
-            Rect bar = new Rect(w * 0.5f - 160f, h - 64f, 320f, 10f);
+            Rect bar = new Rect(w * 0.5f - 120f * s, h * 0.94f - 18f * s, 240f * s, 8f * s);
             GUI.DrawTexture(bar, legend);
-            GUI.Label(new Rect(bar.x - 50f, bar.y - 6f, 46f, 22f), "COLD", textStyle);
-            GUI.Label(new Rect(bar.xMax + 8f, bar.y - 6f, 46f, 22f), "HOT", textStyle);
+            FlightHud.Outline(bar, 1f, FlightHud.GreenDim);
         }
-        GUI.Label(new Rect(0f, h - 44f, w, 22f),
-            "W/A/S/D Fly   Space/Ctrl Up/Down   Right-drag or Arrows Turn & tilt   F Thermal   V Camera   H Return", labelStyle);
     }
 
     private void DrawHeatBlob(Vector3 world, float metres, float intensity, string label, float? lockProgress, float maxRadius = 110f)

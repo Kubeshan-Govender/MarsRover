@@ -12,13 +12,15 @@ using UnityEngine;
 /// </summary>
 public static class ReleaseBuilder
 {
-    public const string Version = "1.0.0";
+    public const string Version = "1.1.0";
     private const string ScenePath = "Assets/Scenes/MarsRover_Test.unity";
     private const string OutputFolder = "Builds/Windows";
 
     [MenuItem("Resilliance/Build Windows Release")]
     public static void BuildWindows()
     {
+        // The rover logo is the exe and installer icon; make it once if it is missing.
+        if (!File.Exists(GameLogoBuilder.LogoPath) || !File.Exists(GameLogoBuilder.IcoPath)) GameLogoBuilder.Generate();
         PlayerSettings.bundleVersion = Version;
         // The game starts full screen at the desktop resolution; Alt+Enter switches to a window.
         PlayerSettings.fullScreenMode = FullScreenMode.FullScreenWindow;

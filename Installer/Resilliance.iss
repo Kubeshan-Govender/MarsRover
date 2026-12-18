@@ -4,7 +4,7 @@
 ; The installer is written to Builds\Installer.
 
 #define AppName "Resilliance the Rover"
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 #define AppExe "Resilliance the Rover.exe"
 #define BuildDir "..\Builds\Windows"
 
@@ -28,6 +28,7 @@ UninstallDisplayIcon={app}\{#AppExe}
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=Resilliance.ico
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

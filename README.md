@@ -1,13 +1,15 @@
 # Resilliance the Rover
 
+<img src="docs/images/logo.png" alt="Resilliance the Rover logo" width="160">
+
 An early Unity prototype about driving a six-wheel Mars rover, finding science targets with a scout helicopter, and sending the data home to Earth.
 
 ## Download
 
-**[Get the latest Windows release (v1.0.0)](https://github.com/Kubeshan-Govender/MarsRover/releases/latest)** for Windows 10/11, 64-bit:
+**[Get the latest Windows release (v1.1.0)](https://github.com/Kubeshan-Govender/MarsRover/releases/latest)** for Windows 10/11, 64-bit:
 
-- `Resilliance-the-Rover-Setup-1.0.0.exe`: the installer. It installs for your user without an admin prompt.
-- `Resilliance-the-Rover-1.0.0-win64-portable.zip`: the portable build. Unzip it anywhere and run `Resilliance the Rover.exe`.
+- `Resilliance-the-Rover-Setup-1.1.0.exe`: the installer. It installs for your user without an admin prompt.
+- `Resilliance-the-Rover-1.1.0-win64-portable.zip`: the portable build. Unzip it anywhere and run `Resilliance the Rover.exe`.
 
 The installer is not code-signed, so Windows SmartScreen may warn you. Choose **More info → Run anyway**.
 
@@ -15,7 +17,32 @@ The installer is not code-signed, so Windows SmartScreen may warn you. Choose **
 
 > **This is a route schematic, not a gameplay screenshot.** It is drawn from the current scene-builder coordinates so contributors can see where the mission sites sit in relation to the landing zone and crater ramp.
 
-## Latest progress (2026-12-16): fly the scout helicopter, transmit from anywhere
+## Latest progress (2026-12-18): landing intro, main menu with levels, tutorial, flight HUD
+
+**Landing intro** ([`IntroCinematic.cs`](Assets/Scripts/Game/IntroCinematic.cs)). The game opens with entry, descent and landing in the style of the real rovers: cruise-stage separation above Mars, a burning atmospheric entry with a plasma sheath, the striped supersonic parachute and heat-shield drop, powered descent, then the sky crane lowering the rover on its bridles, cutting the cables and flying away. The real rover is lowered onto its start spot, so the intro hands straight over to the game. Telemetry captions run along the letterbox. `Space`, `Enter`, `Esc` or a click skips it. It plays once per launch, and **Watch Landing** on the menu replays it. Every prop is built in code and removed afterwards. Each separation (cruise stage, heat shield, backshell, bridles) plays `Resources/Audio/separation.mp3`, and the descent engines play `Resources/Audio/rocket_engine.wav`: they ignite, throttle back for the sky crane, then roar away and fade. If either file is missing, a synthesised sound plays instead.
+
+**Main menu and levels** ([`GameFlow.cs`](Assets/Scripts/Game/GameFlow.cs), [`LevelCatalog.cs`](Assets/Scripts/Game/LevelCatalog.cs)). The briefing screen is gone. The menu sits over a slow orbit of the parked rover and lists the levels. Each one unlocks when the one before it is done, and best times are saved:
+
+| # | Level | Objectives |
+| --- | --- | --- |
+| 01 | **Landing Day** (training) | 1 scan, 1 sample |
+| 02 | **First Footprints** | 3 scans, 2 samples |
+| 03 | **Storm Front** | 3 scans, 2 samples in 12 minutes, while a dust storm thickens the haze. If the clock runs out, the uplink is lost. |
+
+Results now show your time (and **NEW BEST**) with a **Next Mission** button. The pause menu has a **Controls** card for players who skipped the training.
+
+**Tutorial** ([`TutorialDirector.cs`](Assets/Scripts/Game/TutorialDirector.cs)). Landing Day coaches you through 14 steps, with one short instruction and its keys at a time: drive, steer, brake, change camera, look around, launch and fly the scout, use the thermal camera, lock on to a target, recall the scout, scan, collect, emote and transmit. Each step moves on as soon as you have actually done it.
+
+**Less text on screen.** The control lists, camera help, emote list, the Expedition Status box and the helicopter's hint lines are gone. The tutorial teaches the controls instead.
+
+**Flight-style camera HUD** ([`FlightHud.cs`](Assets/Scripts/UI/FlightHud.cs), [`RoverHud.cs`](Assets/Scripts/UI/RoverHud.cs)):
+- **Rover Mastcam:** a conformal horizon and pitch ladder projected through the live camera, a boresight and flight-path marker, a heading tape with carets for marked targets (SMP/SITE) and the landing beacon (BCN), a speed tape in km/h and an elevation tape. The corners show pitch and roll with a roll gauge (amber past 25°, red past 33°), the terrain, the scout battery, the uplink bars, and the mission counts and objective. Cautions (DRIVE FAULT, TILT, UPLINK WEAK, RECOVERED) flash under the tape. The other views keep the tapes and readouts without the ladder.
+- **Scout helicopter:** the same instruments, with a ground-speed tape, a height-above-ground tape and vertical speed. The heading tape has a HOME caret and carets for marked targets. The HUD also shows battery and radio-link bars and the marked-target counts.
+- Interaction prompts use the same HUD style.
+
+**Logo** ([`GameLogoBuilder.cs`](Assets/Editor/GameLogoBuilder.cs)). **Resilliance → Generate Game Logo** photographs the real rover on the terrain and turns it into a rounded badge with an orange rim. It becomes the .exe and taskbar icon, the installer icon (`Installer/Resilliance.ico`) and the logo beside the title on the main menu. The release build makes it if it is missing.
+
+## Previous update (2026-12-16): fly the scout helicopter, transmit from anywhere
 
 The game is now called **Resilliance the Rover**.
 
@@ -154,14 +181,14 @@ The project is being built milestone by milestone. See the [progress tracker](do
 
 1. Open this repository in Unity **6000.6.9f1** or a compatible Unity 6.6 editor.
 2. Open `Assets/Scenes/MarsRover_Test.unity`.
-3. Enter Play mode. The mission briefing appears first; select **Start Mission** to drive.
+3. Enter Play mode. The landing intro plays (`Space` skips it), then the main menu. Start with **Landing Day**, the training level.
 4. Press `H` to launch the scout helicopter and fly it to find the targets, then scan and collect them with the rover and press `T` to transmit.
 
 The whole scene can be regenerated from **Resilliance → Build Mars Expedition Blockout** in the Unity editor. It rebuilds the rover's look and rocker-bogie rig on the existing `MarsRover` prefab (so that prefab must be present), regenerates the terrain, textures, rocks, sky and props, and saves `MarsRover_Test`. Generated assets go to `Assets/Generated/`. Building takes a little while because the textures and terrain are computed.
 
 ### Building a Windows release
 
-1. In Unity, choose **Resilliance → Build Windows Release** ([`ReleaseBuilder.cs`](Assets/Editor/ReleaseBuilder.cs)). It sets the version (1.0.0), builds 64-bit Windows into `Builds/Windows`, and removes the debug folders that should not ship. The first build compiles every shader variant and can take over half an hour; later builds are much faster.
+1. In Unity, choose **Resilliance → Build Windows Release** ([`ReleaseBuilder.cs`](Assets/Editor/ReleaseBuilder.cs)). It sets the version (1.1.0), makes the rover logo if it is missing, builds 64-bit Windows into `Builds/Windows`, and removes the debug folders that should not ship. The first build compiles every shader variant and can take over half an hour; later builds are much faster.
 2. Package it with [Inno Setup 6](https://jrsoftware.org/isinfo.php):
 
    ```powershell
@@ -173,7 +200,7 @@ The whole scene can be regenerated from **Resilliance → Build Mars Expedition 
 3. Publish a GitHub release with the installer and a zip of `Builds/Windows`, for example:
 
    ```powershell
-   gh release create v1.0.0 --title "Resilliance the Rover v1.0.0" --notes-file <notes.md> Builds\Installer\Resilliance-the-Rover-Setup-1.0.0.exe <portable.zip>
+   gh release create v1.1.0 --title "Resilliance the Rover v1.1.0" --notes-file <notes.md> Builds\Installer\Resilliance-the-Rover-Setup-1.1.0.exe <portable.zip>
    ```
 
 `Builds/` is not tracked by git.
