@@ -17,7 +17,7 @@ public sealed class GameFlow : MonoBehaviour
     private IntroCinematic intro;
     private Camera cam;
 
-    private Texture2D edgeFade;
+    private Texture2D edgeFade, logo;
     private bool ownsCamera;
     private float savedFov;
     private float orbitYaw;
@@ -142,9 +142,17 @@ public sealed class GameFlow : MonoBehaviour
         GUI.DrawTexture(new Rect(column, 0f, 200f, v.y), edgeFade);
 
         float x = 60f;
-        MenuSkin.Label(new Rect(x, 64f, 480f, 60f), "RESILLIANCE", 54, MenuSkin.Ink, TextAnchor.MiddleLeft, true);
-        MenuSkin.Label(new Rect(x + 4f, 122f, 480f, 24f), "T H E    R O V E R", 17, MenuSkin.Accent, TextAnchor.MiddleLeft, true);
-        MenuSkin.Fill(new Rect(x + 4f, 156f, 64f, 3f), MenuSkin.Accent);
+        // The rover logo badge beside the title (made by Resilliance > Generate Game Logo).
+        if (logo == null) logo = Resources.Load<Texture2D>("Branding/logo");
+        float tx = x;
+        if (logo != null)
+        {
+            GUI.DrawTexture(new Rect(x, 56f, 100f, 100f), logo, ScaleMode.ScaleToFit, true);
+            tx = x + 116f;
+        }
+        MenuSkin.Label(new Rect(tx, 62f, 480f, 56f), "RESILLIANCE", logo != null ? 46 : 54, MenuSkin.Ink, TextAnchor.MiddleLeft, true);
+        MenuSkin.Label(new Rect(tx + 3f, 114f, 480f, 24f), "T H E    R O V E R", 17, MenuSkin.Accent, TextAnchor.MiddleLeft, true);
+        MenuSkin.Fill(new Rect(tx + 3f, 146f, 64f, 3f), MenuSkin.Accent);
 
         MenuSkin.Label(new Rect(x, 196f, 300f, 20f), "MISSIONS", 13, MenuSkin.InkDim, TextAnchor.MiddleLeft, true);
         float y = 222f;

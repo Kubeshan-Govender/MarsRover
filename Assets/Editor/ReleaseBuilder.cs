@@ -19,6 +19,8 @@ public static class ReleaseBuilder
     [MenuItem("Resilliance/Build Windows Release")]
     public static void BuildWindows()
     {
+        // The rover logo is the exe and installer icon; make it once if it is missing.
+        if (!File.Exists(GameLogoBuilder.LogoPath) || !File.Exists(GameLogoBuilder.IcoPath)) GameLogoBuilder.Generate();
         PlayerSettings.bundleVersion = Version;
         // The game starts full screen at the desktop resolution; Alt+Enter switches to a window.
         PlayerSettings.fullScreenMode = FullScreenMode.FullScreenWindow;

@@ -1,5 +1,7 @@
 # Resilliance the Rover
 
+<img src="docs/images/logo.png" alt="Resilliance the Rover logo" width="160">
+
 An early Unity prototype about driving a six-wheel Mars rover, finding science targets with a scout helicopter, and sending the data home to Earth.
 
 ## Download
@@ -37,6 +39,8 @@ Results now show your time (and **NEW BEST**) with a **Next Mission** button. Th
 - **Rover Mastcam:** a conformal horizon and pitch ladder projected through the live camera, a boresight and flight-path marker, a heading tape with carets for marked targets (SMP/SITE) and the landing beacon (BCN), a speed tape in km/h and an elevation tape. The corners show pitch and roll with a roll gauge (amber past 25°, red past 33°), the terrain, the scout battery, the uplink bars, and the mission counts and objective. Cautions (DRIVE FAULT, TILT, UPLINK WEAK, RECOVERED) flash under the tape. The other views keep the tapes and readouts without the ladder.
 - **Scout helicopter:** the same instruments, with a ground-speed tape, a height-above-ground tape and vertical speed. The heading tape has a HOME caret and carets for marked targets. The HUD also shows battery and radio-link bars and the marked-target counts.
 - Interaction prompts use the same HUD style.
+
+**Logo** ([`GameLogoBuilder.cs`](Assets/Editor/GameLogoBuilder.cs)). **Resilliance → Generate Game Logo** photographs the real rover on the terrain and turns it into a rounded badge with an orange rim. It becomes the .exe and taskbar icon, the installer icon (`Installer/Resilliance.ico`) and the logo beside the title on the main menu. The release build makes it if it is missing.
 
 ## Previous update (2026-12-16): fly the scout helicopter, transmit from anywhere
 

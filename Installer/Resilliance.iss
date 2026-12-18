@@ -28,6 +28,7 @@ UninstallDisplayIcon={app}\{#AppExe}
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=Resilliance.ico
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
